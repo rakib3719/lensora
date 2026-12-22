@@ -1,0 +1,44 @@
+export const API_PREFIX = '/api/v1';
+
+export const DEFAULT_TIMEZONE = 'Asia/Dhaka';
+export const DEFAULT_CURRENCY = 'BDT';
+export const DEFAULT_BOOKING_HOLD_MINUTES = 10;
+
+export interface StudioCategorySeed {
+  readonly name: string;
+  readonly slug: string;
+  readonly description: string;
+}
+
+export const DEFAULT_STUDIO_CATEGORIES: readonly StudioCategorySeed[] = [
+  {
+    name: 'Photography Studio',
+    slug: 'photography-studio',
+    description: 'Cyclorama walls, portrait lighting setups, and commercial shoot spaces.'
+  },
+  {
+    name: 'Podcast Studio',
+    slug: 'podcast-studio',
+    description: 'Acoustically treated rooms with multi-mic chains and video podcast rigs.'
+  },
+  {
+    name: 'Music Recording Studio',
+    slug: 'music-recording-studio',
+    description: 'Vocal booths, tracking rooms, and treated control suites for music production.'
+  },
+  {
+    name: 'Video Production Studio',
+    slug: 'video-production-studio',
+    description: 'Multi-camera sets, green screens, and cinema lighting grids.'
+  },
+  {
+    name: 'Content Creation Studio',
+    slug: 'content-creation-studio',
+    description: 'Creator-friendly aesthetic sets for reels, YouTube, and brand campaigns.'
+  },
+  {
+    name: 'Rehearsal Studio',
+    slug: 'rehearsal-studio',
+    description: 'Sound-isolated spaces equipped for bands, performers, and stage prep.'
+  }
+];

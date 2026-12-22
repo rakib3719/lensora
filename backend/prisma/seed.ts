@@ -1,41 +1,81 @@
 import bcrypt from 'bcryptjs';
 
-import config from '../src/app/config';
+import config, { requireDatabaseUrl } from '../src/app/config';
+import { DEFAULT_STUDIO_CATEGORIES } from '../src/app/constants';
 import { logger } from '../src/app/utils/logger';
-import prisma from '../src/app/utils/prisma';
+import { disconnectDatabase, getPrismaClient } from '../src/lib/prisma';
 
-async function main() {
-  logger.info('Start seeding...');
+async function seedCategories(): Promise<void> {
+  const prisma = getPrismaClient();
 
-  const adminEmail = config.admin.email;
-  const adminPassword = config.admin.password;
+  for (const category of DEFAULT_STUDIO_CATEGORIES) {
+    await prisma.category.upsert({
+      where: { slug: category.slug },
+      update: {
+        name: category.name,
+        description: category.description,
+        isActive: true
+      },
+      create: {
+        name: category.name,
+        slug: category.slug,
+        description: category.description,
+        isActive: true
+      }
+    });
+  }
 
-  const hashedPassword = await bcrypt.hash(adminPassword, config.bcryptSaltRounds);
+  logger.info(`Ensured ${DEFAULT_STUDIO_CATEGORIES.length} studio categories.`);
+}
+
+async function seedAdminUser(): Promise<void> {
+  const { email, password } = config.admin;
+
+  if (!email || !password) {
+    logger.warn('ADMIN_EMAIL or ADMIN_PASSWORD not set; skipping admin user seed.');
+    return;
+  }
+
+  const prisma = getPrismaClient();
+  const normalizedEmail = email.trim().toLowerCase();
+  const passwordHash = await bcrypt.hash(password, config.jwt.bcryptSaltRounds);
 
   const adminUser = await prisma.user.upsert({
-    where: { email: adminEmail },
+    where: { email: normalizedEmail },
     update: {
-      password: hashedPassword,
+      fullName: 'System Admin',
+      passwordHash,
       role: 'ADMIN',
-      name: 'System Admin'
+      status: 'ACTIVE'
     },
     create: {
-      email: adminEmail,
-      password: hashedPassword,
+      fullName: 'System Admin',
+      email: normalizedEmail,
+      passwordHash,
       role: 'ADMIN',
-      name: 'System Admin'
+      status: 'ACTIVE',
+      emailVerifiedAt: new Date()
     }
   });
 
-  logger.info(`Admin user ensured in database: ${adminUser.email}`);
-  logger.info('Seeding finished.');
+  logger.info(`Admin user ensured in database (${adminUser.id}).`);
+}
+
+async function main(): Promise<void> {
+  requireDatabaseUrl();
+  logger.info('Starting Lensora database seed...');
+
+  await seedCategories();
+  await seedAdminUser();
+
+  logger.info('Lensora database seed finished.');
 }
 
 main()
-  .catch((e) => {
-    logger.error('Error during seeding', e);
-    process.exit(1);
+  .catch((error: unknown) => {
+    logger.error('Database seed failed:', error);
+    process.exitCode = 1;
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await disconnectDatabase();
   });

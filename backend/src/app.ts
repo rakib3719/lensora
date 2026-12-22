@@ -3,40 +3,39 @@ import cors, { type CorsOptions } from 'cors';
 import express, { type Application, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
-import swaggerUi from 'swagger-ui-express';
 
+import { checkDatabaseConnection } from './lib/prisma';
 import config from './app/config';
+import { API_PREFIX } from './app/constants';
 import globalErrorHandler from './app/middlewares/globalErrorHandler';
 import notFound from './app/middlewares/notFound';
+import requestLogger from './app/middlewares/requestLogger';
 import router from './app/routes';
 import sendResponse from './app/utils/sendResponse';
-import { generateSwaggerDocs } from './app/utils/swagger';
 
 const app: Application = express();
 
 const corsOptions: CorsOptions = {
-  origin:
-    config.corsOrigin === '*'
-      ? '*'
-      : config.corsOrigin.split(',').map((origin) => origin.trim()),
+  origin: config.app.corsOrigins.includes('*') ? '*' : [...config.app.corsOrigins],
   credentials: true
 };
 
 app.use(helmet());
 app.use(cors(corsOptions));
 app.use(cookieParser());
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true }));
 
-// Setup Swagger Docs
-const swaggerDocs = generateSwaggerDocs();
-app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
+// Future Stripe webhook routes using express.raw({ type: 'application/json' })
+// must be mounted here before express.json() parses the request body.
+
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(requestLogger);
 
 app.use(
   '/api',
   rateLimit({
-    windowMs: config.rateLimit.windowMs,
-    limit: config.rateLimit.max,
+    windowMs: config.app.rateLimit.windowMs,
+    limit: config.app.rateLimit.max,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: {
@@ -52,13 +51,44 @@ app.get('/health', (_req: Request, res: Response) => {
     success: true,
     message: 'Server is healthy.',
     data: {
+      status: 'ok',
+      environment: config.app.nodeEnv,
       uptime: process.uptime(),
       timestamp: new Date().toISOString()
     }
   });
 });
 
-app.use('/api/v1', router);
+app.get('/health/ready', async (_req: Request, res: Response) => {
+  const dbCheck = await checkDatabaseConnection();
+
+  if (!dbCheck.ok) {
+    sendResponse(res, {
+      statusCode: 503,
+      success: false,
+      message: 'Database connection is not ready.',
+      data: {
+        status: 'not_ready',
+        database: 'disconnected',
+        reason: dbCheck.reason ?? 'CONNECTION_ERROR'
+      }
+    });
+    return;
+  }
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Database connection is ready.',
+    data: {
+      status: 'ready',
+      database: 'connected',
+      latencyMs: dbCheck.latencyMs
+    }
+  });
+});
+
+app.use(API_PREFIX, router);
 app.use(notFound);
 app.use(globalErrorHandler);
 

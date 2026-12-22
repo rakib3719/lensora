@@ -3,19 +3,27 @@ import { ZodError } from 'zod';
 
 import config from '../config';
 import AppError from '../errors/AppError';
+import { logger } from '../utils/logger';
 
 type ErrorSource = {
   path: string;
   message: string;
 };
 
-type ErrorWithCode = {
-  code?: unknown;
-  meta?: unknown;
+type PrismaKnownError = {
+  code: string;
+  meta?: {
+    target?: unknown;
+  };
 };
 
-const isErrorWithCode = (error: unknown): error is ErrorWithCode => {
-  return typeof error === 'object' && error !== null && 'code' in error;
+const isPrismaKnownError = (error: unknown): error is PrismaKnownError => {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof (error as { code: unknown }).code === 'string'
+  );
 };
 
 const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
@@ -44,32 +52,44 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
         message: err.message
       }
     ];
-  } else if (isErrorWithCode(err) && err.code === 'P2002') {
+  } else if (isPrismaKnownError(err) && err.code === 'P2002') {
     statusCode = 409;
     message = 'Duplicate resource.';
+    const targetPath = Array.isArray(err.meta?.target) ? err.meta.target.map(String).join('.') : '';
     errorSources = [
       {
-        path: Array.isArray((err.meta as { target?: unknown })?.target)
-          ? ((err.meta as { target: string[] }).target.join('.'))
-          : '',
+        path: targetPath,
+        message
+      }
+    ];
+  } else if (isPrismaKnownError(err) && err.code === 'P2025') {
+    statusCode = 404;
+    message = 'Requested resource was not found.';
+    errorSources = [
+      {
+        path: '',
         message
       }
     ];
   } else if (err instanceof Error) {
-    message = err.message;
+    message = config.app.nodeEnv === 'production' ? 'Internal server error.' : err.message;
     errorSources = [
       {
         path: '',
-        message: err.message
+        message
       }
     ];
+  }
+
+  if (statusCode >= 500) {
+    logger.error('Unhandled request error:', err);
   }
 
   res.status(statusCode).json({
     success: false,
     message,
     errorSources,
-    stack: config.nodeEnv === 'development' && err instanceof Error ? err.stack : undefined
+    stack: config.app.nodeEnv === 'development' && err instanceof Error ? err.stack : undefined
   });
 };
 

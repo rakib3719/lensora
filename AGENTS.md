@@ -5,6 +5,7 @@ Work from the parent of frontend/ and backend/. Read applicable nested instructi
 Lensora is an hourly studio rental marketplace in Dhaka. Defaults for a new build are Next.js App Router + TypeScript, Tailwind, TanStack Query, React Hook Form and Zod, Express + TypeScript, Prisma and PostgreSQL, Stripe test mode. Respect existing alternatives such as NestJS. English UI. Use Asia/Dhaka for display, UTC for storage, integer minor units and explicit currency for money. Never expose credentials, use live payments or reset a shared database for testing.
 
 Choose the relevant SKILL.md under .agents/skills/ beside this file. Combine when a change crosses boundaries.
+- lensora-requirements for authoritative MVP scope, roles, permissions, business rules, database design and roadmap. Consult before planning or implementing any feature.
 - lensora-design for visual design, reference matching and responsive UX. Inspect docs/lensora/homepage.png before visual work.
 - lensora-web for Next.js, search, forms, caching and live updates.
 - lensora-api for contracts, validation, data model and CRUD.

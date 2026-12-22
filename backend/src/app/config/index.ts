@@ -1,51 +1,82 @@
-import 'dotenv/config';
-import type { SignOptions } from 'jsonwebtoken';
+import { z } from 'zod';
 
-const parseNumber = (value: string | undefined, fallback: number): number => {
-  if (!value) {
-    return fallback;
+import { type AppConfig, buildConfig, env, formatEnvErrors } from './env';
+
+export type { AppConfig };
+export { buildConfig };
+
+const config: AppConfig = buildConfig(env);
+
+const requireFeatureGroup = <T extends z.ZodRawShape>(
+  featureName: string,
+  schema: z.ZodObject<T>,
+  values: Record<string, unknown>
+): z.infer<z.ZodObject<T>> => {
+  const result = schema.safeParse(values);
+  if (!result.success) {
+    throw new Error(`${featureName} configuration is incomplete: ${formatEnvErrors(result.error)}`);
   }
-
-  const parsedValue = Number(value);
-  return Number.isFinite(parsedValue) ? parsedValue : fallback;
+  return result.data;
 };
 
-const nodeEnv = process.env.NODE_ENV ?? 'development';
-const jwtAccessSecret = process.env.JWT_ACCESS_SECRET;
-
-if (nodeEnv === 'production' && !jwtAccessSecret) {
-  throw new Error('JWT_ACCESS_SECRET must be set in production.');
-}
-
-const config = {
-  nodeEnv,
-  port: parseNumber(process.env.PORT, 5000),
-  databaseUrl: process.env.DATABASE_URL ?? '',
-  corsOrigin: process.env.CORS_ORIGIN ?? '*',
-  bcryptSaltRounds: parseNumber(process.env.BCRYPT_SALT_ROUNDS, 12),
-  rateLimit: {
-    windowMs: parseNumber(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
-    max: parseNumber(process.env.RATE_LIMIT_MAX, 100)
-  },
-  jwt: {
-    accessSecret: jwtAccessSecret ?? 'development-only-secret',
-    accessExpiresIn: (process.env.JWT_ACCESS_EXPIRES_IN ?? '1d') as SignOptions['expiresIn'],
-    refreshSecret: process.env.JWT_REFRESH_SECRET ?? 'development-refresh-secret',
-    refreshExpiresIn: (process.env.JWT_REFRESH_EXPIRES_IN ?? '30d') as SignOptions['expiresIn'],
-    resetSecret: process.env.JWT_RESET_SECRET ?? 'development-reset-secret',
-    resetExpiresIn: (process.env.JWT_RESET_EXPIRES_IN ?? '15m') as SignOptions['expiresIn']
-  },
-  admin: {
-    email: process.env.ADMIN_EMAIL ?? 'admin@example.com',
-    password: process.env.ADMIN_PASSWORD ?? 'admin123'
-  },
-  smtp: {
-    host: process.env.SMTP_HOST ?? 'smtp.ethereal.email',
-    port: parseNumber(process.env.SMTP_PORT, 587),
-    user: process.env.SMTP_USER ?? '',
-    pass: process.env.SMTP_PASS ?? '',
-    from: process.env.SMTP_FROM ?? 'noreply@example.com'
-  }
+export const requireDatabaseUrl = (cfg: AppConfig = config): string => {
+  const parsed = requireFeatureGroup(
+    'Database',
+    z.object({ DATABASE_URL: z.string().min(1, 'DATABASE_URL is required.') }),
+    { DATABASE_URL: cfg.database.url }
+  );
+  return parsed.DATABASE_URL;
 };
+
+export const requireJwtConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'JWT Authentication',
+    z.object({
+      JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters.'),
+      JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters.'),
+      accessExpiresIn: z.string().min(1),
+      refreshExpiresIn: z.string().min(1),
+      bcryptSaltRounds: z.number().int()
+    }),
+    {
+      JWT_ACCESS_SECRET: cfg.jwt.accessSecret,
+      JWT_REFRESH_SECRET: cfg.jwt.refreshSecret,
+      accessExpiresIn: cfg.jwt.accessExpiresIn,
+      refreshExpiresIn: cfg.jwt.refreshExpiresIn,
+      bcryptSaltRounds: cfg.jwt.bcryptSaltRounds
+    }
+  );
+
+export const requireStripeConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'Stripe',
+    z.object({
+      STRIPE_SECRET_KEY: z.string().min(1, 'STRIPE_SECRET_KEY is required.'),
+      STRIPE_WEBHOOK_SECRET: z.string().min(1, 'STRIPE_WEBHOOK_SECRET is required.')
+    }),
+    {
+      STRIPE_SECRET_KEY: cfg.stripe.secretKey,
+      STRIPE_WEBHOOK_SECRET: cfg.stripe.webhookSecret
+    }
+  );
+
+export const requireEmailConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'Email (SMTP)',
+    z.object({
+      SMTP_HOST: z.string().min(1, 'SMTP_HOST is required.'),
+      SMTP_PORT: z.number().int(),
+      SMTP_USER: z.string().min(1, 'SMTP_USER is required.'),
+      SMTP_PASS: z.string().min(1, 'SMTP_PASS is required.'),
+      EMAIL_FROM: z.string().min(1, 'EMAIL_FROM is required.')
+    }),
+    {
+      SMTP_HOST: cfg.email.smtpHost,
+      SMTP_PORT: cfg.email.smtpPort,
+      SMTP_USER: cfg.email.smtpUser,
+      SMTP_PASS: cfg.email.smtpPass,
+      EMAIL_FROM: cfg.email.from
+    }
+  );
 
 export default config;

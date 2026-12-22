@@ -1,4 +1,4 @@
-export type UserRole = 'USER' | 'ADMIN';
+export type UserRole = 'CREATOR' | 'STUDIO_OWNER' | 'ADMIN';
 
 export interface IAuthUser {
   userId: string;

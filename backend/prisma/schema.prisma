@@ -6,21 +6,471 @@ datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id                   String    @id @default(uuid())
-  name                 String
-  email                String    @unique
-  password             String
-  role                 Role      @default(USER)
-  passwordResetCode    String?
-  passwordResetExpires DateTime?
-  createdAt            DateTime  @default(now())
-  updatedAt            DateTime  @updatedAt
+// =============================================================================
+// Enums
+// =============================================================================
 
+enum UserRole {
+  CREATOR
+  STUDIO_OWNER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum StudioStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum SlotStatus {
+  AVAILABLE
+  HELD
+  BOOKED
+  BLOCKED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum EquipmentPricingType {
+  PER_HOUR
+  PER_SESSION
+}
+
+// =============================================================================
+// Identity & Access Models
+// =============================================================================
+
+model User {
+  id              String     @id @default(uuid())
+  fullName        String
+  email           String     @unique
+  passwordHash    String?
+  avatarUrl       String?
+  phone           String?
+  role            UserRole   @default(CREATOR)
+  status          UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?  @db.Timestamptz(6)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
+
+  authAccounts  AuthAccount[]
+  ownerProfile  StudioOwnerProfile?
+  studios       Studio[]            @relation("OwnedStudios")
+  bookings      Booking[]           @relation("CreatorBookings")
+  reviews       Review[]
+  favourites    Favourite[]
+  notifications Notification[]
+  auditLogs     AuditLog[]          @relation("ActorAuditLogs")
+
+  @@index([role, status])
   @@map("users")
 }
 
-enum Role {
-  USER
-  ADMIN
+model AuthAccount {
+  id                String   @id @default(uuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model StudioOwnerProfile {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  businessName       String
+  businessAddress    String
+  verificationStatus VerificationStatus @default(PENDING)
+  rejectionReason    String?
+  verifiedAt         DateTime?          @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([verificationStatus])
+  @@map("studio_owner_profiles")
+}
+
+// =============================================================================
+// Catalog & Studio Models
+// =============================================================================
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  imageUrl    String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  studios Studio[]
+
+  @@index([isActive])
+  @@map("categories")
+}
+
+model Studio {
+  id              String       @id @default(uuid())
+  ownerId         String
+  categoryId      String
+  name            String
+  slug            String       @unique
+  description     String
+  address         String
+  city            String
+  area            String
+  latitude        Decimal?     @db.Decimal(9, 6)
+  longitude       Decimal?     @db.Decimal(9, 6)
+  coverImage      String?
+  status          StudioStatus @default(DRAFT)
+  isFeatured      Boolean      @default(false)
+  isActive        Boolean      @default(true)
+  rejectionReason String?
+  createdAt       DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(6)
+  deletedAt       DateTime?    @db.Timestamptz(6)
+
+  owner      User             @relation("OwnedStudios", fields: [ownerId], references: [id], onDelete: Restrict)
+  category   Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  rooms      StudioRoom[]
+  images     StudioImage[]
+  facilities StudioFacility[]
+  equipment  Equipment[]
+  reviews    Review[]
+  favourites Favourite[]
+
+  @@index([ownerId])
+  @@index([categoryId])
+  @@index([status, isActive, deletedAt])
+  @@index([city, area])
+  @@index([isFeatured, status])
+  @@map("studios")
+}
+
+model StudioRoom {
+  id          String   @id @default(uuid())
+  studioId    String
+  name        String
+  description String?
+  capacity    Int
+  hourlyRate  Int
+  currency    String   @default("BDT")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  studio            Studio             @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  availabilityRules AvailabilityRule[]
+  slots             Slot[]
+  bookings          Booking[]
+
+  @@index([studioId, isActive])
+  @@index([hourlyRate, capacity])
+  @@map("studio_rooms")
+}
+
+model StudioImage {
+  id         String   @id @default(uuid())
+  studioId   String
+  imageUrl   String
+  storageKey String
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, sortOrder])
+  @@map("studio_images")
+}
+
+model Facility {
+  id   String  @id @default(uuid())
+  name String  @unique
+  icon String?
+
+  studios StudioFacility[]
+
+  @@map("facilities")
+}
+
+model StudioFacility {
+  studioId   String
+  facilityId String
+
+  studio   Studio   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  facility Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@id([studioId, facilityId])
+  @@index([facilityId])
+  @@map("studio_facilities")
+}
+
+model Equipment {
+  id                String               @id @default(uuid())
+  studioId          String
+  name              String
+  description       String?
+  price             Int
+  pricingType       EquipmentPricingType
+  availableQuantity Int                  @default(1)
+  isActive          Boolean              @default(true)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(6)
+
+  studio            Studio             @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  bookingEquipments BookingEquipment[]
+
+  @@index([studioId, isActive])
+  @@map("equipment")
+}
+
+// =============================================================================
+// Availability & Booking Models
+// =============================================================================
+
+model AvailabilityRule {
+  id        String  @id @default(uuid())
+  roomId    String
+  dayOfWeek Int
+  startTime String
+  endTime   String
+  isActive  Boolean @default(true)
+
+  room StudioRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, dayOfWeek, isActive])
+  @@map("availability_rules")
+}
+
+model Slot {
+  id               String     @id @default(uuid())
+  roomId           String
+  startTime        DateTime   @db.Timestamptz(6)
+  endTime          DateTime   @db.Timestamptz(6)
+  status           SlotStatus @default(AVAILABLE)
+  heldUntil        DateTime?  @db.Timestamptz(6)
+  currentBookingId String?
+  createdAt        DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime   @updatedAt @db.Timestamptz(6)
+
+  room           StudioRoom    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  currentBooking Booking?      @relation("CurrentHeldSlots", fields: [currentBookingId], references: [id], onDelete: SetNull)
+  bookingSlots   BookingSlot[]
+
+  @@unique([roomId, startTime])
+  @@index([roomId, status, startTime])
+  @@index([status, heldUntil])
+  @@index([currentBookingId])
+  @@map("slots")
+}
+
+model Booking {
+  id                 String        @id @default(uuid())
+  bookingReference   String        @unique
+  creatorId          String
+  roomId             String
+  startTime          DateTime      @db.Timestamptz(6)
+  endTime            DateTime      @db.Timestamptz(6)
+  duration           Int
+  hourlyRate         Int
+  subtotal           Int
+  equipmentTotal     Int           @default(0)
+  totalAmount        Int
+  currency           String        @default("BDT")
+  status             BookingStatus @default(PENDING)
+  expiresAt          DateTime?     @db.Timestamptz(6)
+  confirmedAt        DateTime?     @db.Timestamptz(6)
+  cancelledAt        DateTime?     @db.Timestamptz(6)
+  cancellationReason String?
+  completedAt        DateTime?     @db.Timestamptz(6)
+  createdAt          DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(6)
+
+  creator           User               @relation("CreatorBookings", fields: [creatorId], references: [id], onDelete: Restrict)
+  room              StudioRoom         @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  currentSlots      Slot[]             @relation("CurrentHeldSlots")
+  bookingSlots      BookingSlot[]
+  bookingEquipments BookingEquipment[]
+  payments          Payment[]
+  review            Review?
+
+  @@index([creatorId, status, createdAt])
+  @@index([roomId, startTime, endTime])
+  @@index([status, expiresAt])
+  @@map("bookings")
+}
+
+model BookingSlot {
+  id            String @id @default(uuid())
+  bookingId     String
+  slotId        String
+  priceSnapshot Int
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  slot    Slot    @relation(fields: [slotId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, slotId])
+  @@index([slotId])
+  @@map("booking_slots")
+}
+
+model BookingEquipment {
+  id          String               @id @default(uuid())
+  bookingId   String
+  equipmentId String
+  quantity    Int
+  unitPrice   Int
+  pricingType EquipmentPricingType
+  totalPrice  Int
+
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  equipment Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, equipmentId])
+  @@index([equipmentId])
+  @@map("booking_equipment")
+}
+
+// =============================================================================
+// Payment & Webhook Idempotency Models
+// =============================================================================
+
+model Payment {
+  id                String        @id @default(uuid())
+  bookingId         String
+  paymentReference  String        @unique
+  provider          String        @default("STRIPE")
+  providerSessionId String?       @unique
+  providerPaymentId String?
+  amount            Int
+  currency          String        @default("BDT")
+  status            PaymentStatus @default(PENDING)
+  failureReason     String?
+  paidAt            DateTime?     @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, status])
+  @@map("payments")
+}
+
+model PaymentEvent {
+  id               String    @id @default(uuid())
+  provider         String    @default("STRIPE")
+  providerEventId  String
+  processedAt      DateTime? @db.Timestamptz(6)
+  processingStatus String
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@unique([provider, providerEventId])
+  @@map("payment_events")
+}
+
+// =============================================================================
+// Engagement & Governance Models
+// =============================================================================
+
+model Review {
+  id        String   @id @default(uuid())
+  bookingId String   @unique
+  userId    String
+  studioId  String
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  studio  Studio  @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@index([studioId, createdAt])
+  @@index([userId])
+  @@map("reviews")
+}
+
+model Favourite {
+  id        String   @id @default(uuid())
+  userId    String
+  studioId  String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studio Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, studioId])
+  @@index([studioId])
+  @@map("favourites")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  readAt    DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  action       String
+  resourceType String
+  resourceId   String
+  metadata     Json?
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  actor User? @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
 }

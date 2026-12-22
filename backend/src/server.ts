@@ -1,43 +1,61 @@
 import app from './app';
 import config from './app/config';
 import { logger } from './app/utils/logger';
-import prisma, { pool } from './app/utils/prisma';
+import { disconnectDatabase } from './lib/prisma';
 
-const server = app.listen(config.port);
+const server = app.listen(config.app.port);
 
 server.on('listening', () => {
-  logger.info(`Server is running on port ${config.port}`);
+  logger.info(`Lensora backend listening on port ${config.app.port} (${config.app.nodeEnv})`);
 });
 
 server.on('error', (error: NodeJS.ErrnoException) => {
-  logger.error(`Failed to start server on port ${config.port}:`, error);
+  logger.error(`Failed to start server on port ${config.app.port}:`, error);
   process.exit(1);
 });
 
-const shutdown = async (signal: string): Promise<void> => {
-  logger.info(`${signal} received. Shutting down gracefully.`);
+let isShuttingDown = false;
+
+const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+
+  logger.info(`${signal} received. Shutting down gracefully...`);
+
+  const forceExitTimer = setTimeout(() => {
+    logger.error('Forced shutdown after timeout.');
+    process.exit(1);
+  }, 10000);
+  forceExitTimer.unref();
+
   server.close(async () => {
-    await prisma.$disconnect();
-    await pool.end();
-    logger.info('Database connection closed.');
-    process.exit(0);
+    try {
+      await disconnectDatabase();
+      logger.info('Database connections closed.');
+      process.exit(exitCode);
+    } catch (error: unknown) {
+      logger.error('Error while closing database connections:', error);
+      process.exit(1);
+    }
   });
 };
 
 process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
+  void shutdown('SIGTERM', 0);
 });
 
 process.on('SIGINT', () => {
-  void shutdown('SIGINT');
+  void shutdown('SIGINT', 0);
 });
 
-process.on('unhandledRejection', (reason) => {
-  logger.error('Unhandled rejection:', reason);
-  void shutdown('unhandledRejection');
+process.on('unhandledRejection', (reason: unknown) => {
+  logger.error('Unhandled promise rejection:', reason);
+  void shutdown('unhandledRejection', 1);
 });
 
-process.on('uncaughtException', (error) => {
+process.on('uncaughtException', (error: unknown) => {
   logger.error('Uncaught exception:', error);
-  void shutdown('uncaughtException');
+  void shutdown('uncaughtException', 1);
 });
