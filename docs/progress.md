@@ -95,7 +95,38 @@ Last updated: 2026-12-22 (Asia/Dhaka)
 
 ---
 
-## 5. Missing Setup, Gaps & Known Warnings
+## 5. Studio & Room CRUD, Dhaka Slot Availability & Admin Room Blocking (Completed)
+
+- **Schema & Migration (`20261222173000_add_room_admin_block`):**
+  - Added `isBlockedByAdmin`, `adminBlockReason`, and `blockedAt` to `StudioRoom` in `backend/prisma/schema.prisma`, with updated composite index `[studioId, isActive, isBlockedByAdmin]`.
+  - Deployed additive migration to Neon PostgreSQL (`npm run db:deploy` — 3 migrations applied) and regenerated Prisma Client.
+- **Dhaka Hourly Slot Engine (`backend/src/app/utils/dhakaTime.ts`):**
+  - Pure `Asia/Dhaka` (`UTC+06:00`) hourly slot generation persisted as UTC `Timestamptz(6)` `Slot` records.
+  - Supports **All Days Open** (7 days) or **Custom Weekly Off-Days** (e.g., Friday/Monday off), daily opening/closing hours, **recurring daily unavailable hours** (e.g., lunch/maintenance breaks), and **specific date unavailable hours** over a configurable horizon (default 14 days).
+  - Blocked hours are persisted as `Slot.status = 'BLOCKED'` so future Creator booking flows cannot book them; existing `HELD` and `BOOKED` slots are never overwritten during schedule regeneration.
+- **Backend Studio & Moderation APIs (`backend/src/app/modules/studios/`):**
+  - Public reference: `GET /api/v1/categories` (active Dhaka studio categories).
+  - Owner CRUD (`/api/v1/owner/studios/*`, protected by `verifyAuth`, `verifyStudioOwner`, `requireApprovedOwner`):
+    - `GET /`, `POST /` (creates studio + primary room + R2 images + initial hourly schedule in one transaction), `PATCH /:studioId`, `DELETE /:studioId` (blocks deletion if future `HELD`/`BOOKED` slots exist, cleans up R2 images).
+    - `POST /:studioId/rooms`, `PATCH /:studioId/rooms/:roomId`, `DELETE /:studioId/rooms/:roomId` (blocks activation if `isBlockedByAdmin = true` → `403`).
+    - `GET /:studioId/rooms/:roomId/slots`, `PATCH /:studioId/rooms/:roomId/slots/availability` (toggles `AVAILABLE` ↔ `BLOCKED`), `POST /:studioId/rooms/:roomId/schedule` (regenerates weekly schedule + off-days + unavailable hours).
+  - Admin Moderation (`/api/v1/admin/studios/*`, protected by `verifyAuth`, `verifyAdmin`):
+    - `GET /` (real DB KPI overview, search, studio status filter, `hasBlockedRooms` filter, pagination).
+    - `PATCH /:studioId/status` (`APPROVED` / `REJECTED` with required reason / `SUSPENDED` + `AuditLog`).
+    - `PATCH /rooms/:roomId/block` (Admin block/unblock specific room with required reason + `AuditLog`; owners cannot bypass).
+- **Frontend Owner & Admin Studio Consoles (`frontend/`):**
+  - Added typed contracts, services, and TanStack Query hooks (`types/studio.ts`, `services/studios.service.ts`, `hooks/use-studios.ts`).
+  - Added Owner Studio & Room Creation Wizard (`/dashboard/studios/new`) with Cloudflare R2 multi-image upload, live preview, delete, Active/Inactive room toggle, and interactive `SlotScheduleBuilder`.
+  - Added Owner Studio & Room Management Table (`/dashboard/studios`) with KPI cards, search/status filters, inline room Active/Inactive toggles, Add/Edit Room modal, 14-day interactive `RoomSlotsModal`, and safe delete confirmations.
+  - Added Admin Studios & Rooms Moderation Console (`/dashboard/admin/studios`) with 5 real DB KPI cards, Approve/Reject/Suspend Studio modal, and specific Room Block/Unblock modal with required reason.
+  - Updated `components/layout/sidebar.tsx` and `app/dashboard/page.tsx` with role-based navigation links.
+- **Automated Tests:**
+  - `backend/src/app/modules/studios/studios.test.ts` (Dhaka slot schedule math, approved-owner guard, cross-owner 403 isolation, slot blocking, admin room block + owner bypass prevention).
+  - `frontend/__tests__/components/slot-schedule-builder.test.tsx` (custom off-days, recurring unavailable hour blocking, and at-least-1-open-day guard).
+
+---
+
+## 6. Missing Setup, Gaps & Known Warnings
 
 1. **Supplemental PostgreSQL integrity constraints not yet applied in Neon:**
    - `backend/prisma/migrations/20261222112238_init/migration.sql` contains only the Prisma-generated tables/indexes/FKs and does **not** include `backend/prisma/sql/integrity-constraints.sql`.
@@ -105,24 +136,24 @@ Last updated: 2026-12-22 (Asia/Dhaka)
    - Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ char random secrets) and `ADMIN_EMAIL` / `ADMIN_PASSWORD`, then run `npm run db:seed` to create the seeded `ADMIN` user + 6 default Dhaka categories.
    - Set `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (callback URI: `http://localhost:5000/api/v1/auth/google/callback`) to test live Google login.
    - Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` (Google App Password), and `EMAIL_FROM` to enable live verification emails.
-3. **Frontend local environment & UI integration pending:**
-   - Create `frontend/.env.local` from `frontend/.env.example`.
-   - Wire login/register/verify-email/auth-callback UI pages and role-based dashboards to `frontend/hooks/use-auth.ts` and `frontend/hooks/use-admin-users.ts` in the next step.
+3. **Frontend local environment & Next.js middleware note:**
+   - Ensure `frontend/.env.local` has `NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1` (copied from `frontend/.env.example`).
    - Next.js `16.2.10` emits a deprecation warning on `frontend/middleware.ts` (`middleware` → `proxy` convention).
 4. **`pg-connection-string` SSL mode warning:**
    - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today.
 
 ---
 
-## 6. Exact Next Command
+## 7. Exact Next Command
 
-After adding `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` to `backend/.env`, seed the default studio categories and `ADMIN` user:
+Verify both backend (live Neon DB + 3 applied migrations + R2) and frontend before moving to the public Discovery & Creator Booking slice:
 
 ```bash
-cd backend && npm run db:seed && npm run check
+cd backend && npm run check && npm test && npm run build
+cd frontend && npm run check && npm run build
 ```
 
-Before implementing studio/slot/booking writes, also add the supplemental PostgreSQL integrity constraints as a new additive migration:
+Before implementing Creator slot holds, bookings, and Stripe payments, also add the supplemental PostgreSQL integrity constraints (`btree_gist` + overlap exclusions) as a new additive migration:
 
 ```bash
 cd backend && npx prisma migrate dev --create-only --name add_integrity_constraints
