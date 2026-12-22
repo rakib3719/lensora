@@ -26,6 +26,20 @@ const isPrismaKnownError = (error: unknown): error is PrismaKnownError => {
   );
 };
 
+const redactSecrets = (value: string): string =>
+  value
+    .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^:\s'"]+:[^@\s'"]+@[^\s'"]+/gi, '[REDACTED_URL]');
+
+const isMalformedJsonError = (error: unknown): boolean => {
+  return (
+    error instanceof SyntaxError &&
+    'status' in error &&
+    (error as { status?: unknown }).status === 400 &&
+    'body' in error
+  );
+};
+
 const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   let statusCode = 500;
   let message = 'Something went wrong.';
@@ -43,6 +57,15 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       path: issue.path.join('.'),
       message: issue.message
     }));
+  } else if (isMalformedJsonError(err)) {
+    statusCode = 400;
+    message = 'Invalid JSON payload.';
+    errorSources = [
+      {
+        path: 'body',
+        message
+      }
+    ];
   } else if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;
@@ -72,7 +95,8 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       }
     ];
   } else if (err instanceof Error) {
-    message = config.app.nodeEnv === 'production' ? 'Internal server error.' : err.message;
+    message =
+      config.app.nodeEnv === 'production' ? 'Internal server error.' : redactSecrets(err.message);
     errorSources = [
       {
         path: '',
@@ -89,7 +113,10 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     success: false,
     message,
     errorSources,
-    stack: config.app.nodeEnv === 'development' && err instanceof Error ? err.stack : undefined
+    stack:
+      config.app.nodeEnv === 'development' && err instanceof Error && err.stack
+        ? redactSecrets(err.stack)
+        : undefined
   });
 };
 

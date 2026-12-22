@@ -1,13 +1,19 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 import dotenv from 'dotenv';
 import { Pool } from 'pg';
 
-import { type AppConfig, buildConfig, validateEnv } from '../src/app/config/env-schema';
+import {
+  type AppConfig,
+  buildConfig,
+  validateDbEnv,
+  validateEnv
+} from '../src/app/config/env-schema';
 
 const execFileAsync = promisify(execFile);
 const requireFromBackend = createRequire(path.resolve(process.cwd(), 'package.json'));
@@ -29,8 +35,27 @@ const sanitizeText = (value: string): string =>
   value
     .replace(/postgres(?:ql)?:\/\/[^\s'"]*@[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
     .replace(/postgres(?:ql)?:\/\/[a-z0-9.-]+(?::\d+)?\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^:\s'"]+:[^@\s'"]+@[^\s'"]+/gi, '[REDACTED_URL]')
     .replace(/sk_(?:live|test)_[A-Za-z0-9]+/gi, '[REDACTED_STRIPE_KEY]')
     .replace(/whsec_[A-Za-z0-9]+/gi, '[REDACTED_WEBHOOK_SECRET]');
+
+const formatErrorDetail = (error: unknown): string => {
+  if (error instanceof AggregateError) {
+    const inner = error.errors
+      .map((item) => (item instanceof Error ? item.message : String(item)))
+      .filter((msg) => msg.trim().length > 0);
+    if (inner.length > 0) {
+      return sanitizeText(inner.join('; '));
+    }
+    return sanitizeText(error.message || 'Connection failed (AggregateError).');
+  }
+
+  if (error instanceof Error) {
+    return sanitizeText(error.message || error.name || 'Connection failed.');
+  }
+
+  return 'Connection failed.';
+};
 
 const runCli = async (
   args: string[]
@@ -134,6 +159,39 @@ const checkEnvironmentFiles = (): CheckEntry => {
   }
 
   return { status: 'PASS', label: 'Environment configuration' };
+};
+
+interface DbConnectionConfig {
+  readonly url: string | undefined;
+  readonly connectTimeoutMs: number;
+}
+
+const checkDbEnvironmentValidation = (): {
+  entry: CheckEntry;
+  dbConfig: DbConnectionConfig | null;
+} => {
+  try {
+    const parsed = validateDbEnv(process.env);
+    return {
+      entry: { status: 'PASS', label: 'Database environment validation' },
+      dbConfig: {
+        url: parsed.DATABASE_URL,
+        connectTimeoutMs: parsed.DB_CONNECT_TIMEOUT_MS
+      }
+    };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? sanitizeText(error.message) : 'Invalid database config.';
+    return {
+      entry: {
+        status: 'FAIL',
+        label: 'Database environment validation',
+        detail: msg,
+        remediation:
+          'Fix DATABASE_URL/DIRECT_URL in backend/.env (must be a valid postgres:// or postgresql:// URL).'
+      },
+      dbConfig: null
+    };
+  }
 };
 
 const checkEnvironmentValidation = (): { entry: CheckEntry; config: AppConfig | null } => {
@@ -244,9 +302,9 @@ const checkPrismaClient = (): CheckEntry => {
 };
 
 const checkDatabaseConnectivity = async (
-  cfg: AppConfig | null
+  dbConfig: DbConnectionConfig | null
 ): Promise<{ entries: CheckEntry[]; connected: boolean }> => {
-  if (!cfg) {
+  if (!dbConfig) {
     return {
       connected: false,
       entries: [
@@ -260,7 +318,7 @@ const checkDatabaseConnectivity = async (
     };
   }
 
-  const databaseUrl = cfg.database.url;
+  const databaseUrl = dbConfig.url;
   if (!databaseUrl) {
     return {
       connected: false,
@@ -276,11 +334,17 @@ const checkDatabaseConnectivity = async (
     };
   }
 
+  if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+    const attemptTimeoutMs = Math.min(5000, Math.max(1000, dbConfig.connectTimeoutMs));
+    net.setDefaultAutoSelectFamilyAttemptTimeout(attemptTimeoutMs);
+  }
+
   const pool = new Pool({
     connectionString: databaseUrl,
-    connectionTimeoutMillis: cfg.database.connectTimeoutMs,
+    connectionTimeoutMillis: dbConfig.connectTimeoutMs,
     max: 1
   });
+  pool.on('error', () => undefined);
 
   const startedAt = Date.now();
   try {
@@ -300,7 +364,7 @@ const checkDatabaseConnectivity = async (
       client.release();
     }
   } catch (error: unknown) {
-    const msg = error instanceof Error ? sanitizeText(error.message) : 'Connection failed.';
+    const msg = formatErrorDetail(error);
     const isAuthFailure = /password authentication failed|role .* does not exist/i.test(msg);
     return {
       connected: false,
@@ -421,16 +485,16 @@ async function main(): Promise<void> {
 
   const results: CheckEntry[] = [];
 
-  const envValidation = checkEnvironmentValidation();
-
   if (isDbOnly) {
+    const dbEnvValidation = checkDbEnvironmentValidation();
     results.push(checkEnvironmentFiles());
-    results.push(envValidation.entry);
+    results.push(dbEnvValidation.entry);
     results.push(checkPrismaConfig());
-    const dbCheck = await checkDatabaseConnectivity(envValidation.config);
+    const dbCheck = await checkDatabaseConnectivity(dbEnvValidation.dbConfig);
     results.push(...dbCheck.entries);
     results.push(await checkMigrations(dbCheck.connected));
   } else {
+    const envValidation = checkEnvironmentValidation();
     results.push(checkNodeRuntime());
     results.push(checkDependencies());
     results.push(checkEnvironmentFiles());
@@ -448,7 +512,14 @@ async function main(): Promise<void> {
     results.push(schemaResult);
     results.push(checkPrismaClient());
 
-    const dbCheck = await checkDatabaseConnectivity(envValidation.config);
+    const dbCheck = await checkDatabaseConnectivity(
+      envValidation.config
+        ? {
+            url: envValidation.config.database.url,
+            connectTimeoutMs: envValidation.config.database.connectTimeoutMs
+          }
+        : null
+    );
     results.push(...dbCheck.entries);
 
     results.push(await checkMigrations(dbCheck.connected));

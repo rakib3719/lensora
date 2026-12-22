@@ -1,6 +1,7 @@
 import supertest from 'supertest';
 
 import app from './app';
+import { validateDbEnv, validateEnv } from './app/config/env-schema';
 import * as prismaLib from './lib/prisma';
 
 describe('Lensora Foundation Endpoints', () => {
@@ -58,5 +59,36 @@ describe('Lensora Foundation Endpoints', () => {
     const response = await supertest(app).get('/api/v1/non-existent-route');
     expect(response.status).toBe(404);
     expect(response.body.success).toBe(false);
+  });
+
+  it('returns 400 with standard error envelope for malformed JSON payloads', async () => {
+    const response = await supertest(app)
+      .post('/api/v1/non-existent-route')
+      .set('Content-Type', 'application/json')
+      .send('{"invalid":');
+
+    expect(response.status).toBe(400);
+    expect(response.body.success).toBe(false);
+    expect(response.body.message).toBe('Invalid JSON payload.');
+    expect(response.body.errorSources).toEqual([
+      { path: 'body', message: 'Invalid JSON payload.' }
+    ]);
+  });
+
+  it('validates DATABASE_URL format and ignores optional provider secrets in db-only mode', () => {
+    expect(() =>
+      validateEnv({
+        DATABASE_URL: 'mysql://user:secret@localhost:3306/db'
+      })
+    ).toThrow(/DATABASE_URL/);
+
+    const dbEnv = validateDbEnv({
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/lensora',
+      ADMIN_EMAIL: 'not-an-email',
+      STRIPE_SECRET_KEY: ''
+    });
+
+    expect(dbEnv.DATABASE_URL).toBe('postgresql://user:pass@localhost:5432/lensora');
+    expect(dbEnv.DB_CONNECT_TIMEOUT_MS).toBe(10000);
   });
 });

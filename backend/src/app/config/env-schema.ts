@@ -211,6 +211,24 @@ export const formatEnvErrors = (error: z.ZodError): string => {
     .join('; ');
 };
 
+export const dbOnlyEnvSchema = envSchema.pick({
+  DATABASE_URL: true,
+  DIRECT_URL: true,
+  DB_CONNECT_TIMEOUT_MS: true
+});
+
+export type ParsedDbEnv = z.infer<typeof dbOnlyEnvSchema>;
+
+export const validateDbEnv = (rawEnv: NodeJS.ProcessEnv): ParsedDbEnv => {
+  const result = dbOnlyEnvSchema.safeParse(rawEnv);
+
+  if (!result.success) {
+    throw new Error(`Invalid database configuration: ${formatEnvErrors(result.error)}`);
+  }
+
+  return result.data;
+};
+
 export const validateEnv = (rawEnv: NodeJS.ProcessEnv): ParsedEnv => {
   const result = envSchema.safeParse(rawEnv);
 

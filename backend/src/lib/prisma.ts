@@ -1,12 +1,30 @@
+import net from 'node:net';
+
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 
 import config, { requireDatabaseUrl } from '../app/config';
+import { logger } from '../app/utils/logger';
 
 const globalForPrisma = globalThis as unknown as {
   lensoraPool?: Pool;
   lensoraPrisma?: PrismaClient;
+  autoSelectFamilyConfigured?: boolean;
+};
+
+const configureSocketTimeouts = (): void => {
+  if (globalForPrisma.autoSelectFamilyConfigured) {
+    return;
+  }
+
+  // Node 20+ defaults Happy Eyeballs attempt timeout to 250ms, which can drop
+  // high-RTT IPv4 connections (e.g. Asia/Dhaka -> Neon us-east-2) as AggregateError.
+  if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+    const attemptTimeoutMs = Math.min(5000, Math.max(1000, config.database.connectTimeoutMs));
+    net.setDefaultAutoSelectFamilyAttemptTimeout(attemptTimeoutMs);
+  }
+  globalForPrisma.autoSelectFamilyConfigured = true;
 };
 
 export interface DatabaseCheckResult {
@@ -16,25 +34,48 @@ export interface DatabaseCheckResult {
   readonly error?: string;
 }
 
-const sanitizeDbError = (error: unknown): string => {
-  if (!(error instanceof Error)) {
-    return 'Unknown database connection error.';
+const redactCredentials = (value: string): string =>
+  value
+    .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, '[REDACTED_DATABASE_URL]')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^:\s'"]+:[^@\s'"]+@[^\s'"]+/gi, '[REDACTED_URL]');
+
+const extractErrorMessage = (error: unknown): string => {
+  if (error instanceof AggregateError) {
+    const innerMessages = error.errors
+      .map((item) => (item instanceof Error ? item.message : String(item)))
+      .filter((msg) => msg.trim().length > 0);
+    if (innerMessages.length > 0) {
+      return innerMessages.join('; ');
+    }
+    return error.message || 'Database connection failed (AggregateError).';
   }
 
-  // Strip any accidental credential-bearing URLs before returning diagnostics
-  return error.message.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[REDACTED_DATABASE_URL]');
+  if (error instanceof Error) {
+    return error.message || error.name || 'Unknown database connection error.';
+  }
+
+  return 'Unknown database connection error.';
+};
+
+const sanitizeDbError = (error: unknown): string => {
+  return redactCredentials(extractErrorMessage(error));
 };
 
 export const getPool = (): Pool => {
   const connectionString = requireDatabaseUrl();
 
   if (!globalForPrisma.lensoraPool) {
-    globalForPrisma.lensoraPool = new Pool({
+    configureSocketTimeouts();
+    const pool = new Pool({
       connectionString,
       connectionTimeoutMillis: config.database.connectTimeoutMs,
       idleTimeoutMillis: 30000,
       max: 10
     });
+    pool.on('error', (err) => {
+      logger.error(`Unexpected PostgreSQL pool error: ${sanitizeDbError(err)}`);
+    });
+    globalForPrisma.lensoraPool = pool;
   }
 
   return globalForPrisma.lensoraPool;
