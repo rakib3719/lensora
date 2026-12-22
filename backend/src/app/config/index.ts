@@ -94,4 +94,40 @@ export const requireEmailConfig = (cfg: AppConfig = config) =>
     }
   );
 
+export const requireR2PublicConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'Cloudflare R2 (Public Bucket)',
+    z.object({
+      R2_ACCESS_KEY_ID: z.string().min(1, 'R2_ACCESS_KEY_ID is required.'),
+      R2_SECRET_ACCESS_KEY: z.string().min(1, 'R2_SECRET_ACCESS_KEY is required.'),
+      R2_ENDPOINT: z.string().url('R2_ENDPOINT must be a valid URL.'),
+      R2_PUBLIC_BUCKET_NAME: z.string().min(1, 'R2_PUBLIC_BUCKET_NAME is required.'),
+      R2_PUBLIC_URL: z.string().url('R2_PUBLIC_URL must be a valid URL.')
+    }),
+    {
+      R2_ACCESS_KEY_ID: cfg.r2.accessKeyId,
+      R2_SECRET_ACCESS_KEY: cfg.r2.secretAccessKey,
+      R2_ENDPOINT: cfg.r2.endpoint,
+      R2_PUBLIC_BUCKET_NAME: cfg.r2.publicBucketName,
+      R2_PUBLIC_URL: cfg.r2.publicUrl
+    }
+  );
+
+export const requireR2PrivateConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'Cloudflare R2 (Private Bucket)',
+    z.object({
+      R2_ACCESS_KEY_ID: z.string().min(1, 'R2_ACCESS_KEY_ID is required.'),
+      R2_SECRET_ACCESS_KEY: z.string().min(1, 'R2_SECRET_ACCESS_KEY is required.'),
+      R2_ENDPOINT: z.string().url('R2_ENDPOINT must be a valid URL.'),
+      R2_PRIVATE_BUCKET_NAME: z.string().min(1, 'R2_PRIVATE_BUCKET_NAME is required.')
+    }),
+    {
+      R2_ACCESS_KEY_ID: cfg.r2.accessKeyId,
+      R2_SECRET_ACCESS_KEY: cfg.r2.secretAccessKey,
+      R2_ENDPOINT: cfg.r2.endpoint,
+      R2_PRIVATE_BUCKET_NAME: cfg.r2.privateBucketName
+    }
+  );
+
 export default config;
