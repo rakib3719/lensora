@@ -61,6 +61,7 @@ export const envSchema = z.object({
 
   GOOGLE_CLIENT_ID: optionalNonEmptyString(),
   GOOGLE_CLIENT_SECRET: optionalNonEmptyString(),
+  GOOGLE_CALLBACK_URL: optionalUrlString(),
 
   SMTP_HOST: optionalNonEmptyString(),
   SMTP_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).default(587)),
@@ -95,6 +96,7 @@ export interface AppConfig {
   readonly app: {
     readonly nodeEnv: ParsedEnv['NODE_ENV'];
     readonly port: number;
+    readonly baseUrl: string;
     readonly clientUrl: string;
     readonly corsOrigins: readonly string[];
     readonly timezone: string;
@@ -129,6 +131,7 @@ export interface AppConfig {
   readonly google: {
     readonly clientId: string | undefined;
     readonly clientSecret: string | undefined;
+    readonly callbackUrl: string;
   };
   readonly email: {
     readonly smtpHost: string | undefined;
@@ -152,58 +155,64 @@ const parseCorsOrigins = (parsed: ParsedEnv): string[] => {
     .filter((origin) => origin.length > 0);
 };
 
-export const buildConfig = (parsed: ParsedEnv): AppConfig => ({
-  app: {
-    nodeEnv: parsed.NODE_ENV,
-    port: parsed.PORT,
-    clientUrl: parsed.CLIENT_URL,
-    corsOrigins: parseCorsOrigins(parsed),
-    timezone: parsed.APP_TIMEZONE,
-    defaultCurrency: parsed.DEFAULT_CURRENCY,
-    bookingHoldMinutes: parsed.BOOKING_HOLD_MINUTES,
-    logLevel: parsed.LOG_LEVEL ?? (parsed.NODE_ENV === 'production' ? 'info' : 'debug'),
-    rateLimit: {
-      windowMs: parsed.RATE_LIMIT_WINDOW_MS,
-      max: parsed.RATE_LIMIT_MAX
+export const buildConfig = (parsed: ParsedEnv): AppConfig => {
+  const appBaseUrl = (parsed.APP_BASE_URL ?? `http://localhost:${parsed.PORT}`).replace(/\/+$/, '');
+
+  return {
+    app: {
+      nodeEnv: parsed.NODE_ENV,
+      port: parsed.PORT,
+      baseUrl: appBaseUrl,
+      clientUrl: parsed.CLIENT_URL.replace(/\/+$/, ''),
+      corsOrigins: parseCorsOrigins(parsed),
+      timezone: parsed.APP_TIMEZONE,
+      defaultCurrency: parsed.DEFAULT_CURRENCY,
+      bookingHoldMinutes: parsed.BOOKING_HOLD_MINUTES,
+      logLevel: parsed.LOG_LEVEL ?? (parsed.NODE_ENV === 'production' ? 'info' : 'debug'),
+      rateLimit: {
+        windowMs: parsed.RATE_LIMIT_WINDOW_MS,
+        max: parsed.RATE_LIMIT_MAX
+      }
+    },
+    database: {
+      url: parsed.DATABASE_URL,
+      directUrl: parsed.DIRECT_URL,
+      connectTimeoutMs: parsed.DB_CONNECT_TIMEOUT_MS
+    },
+    jwt: {
+      accessSecret: parsed.JWT_ACCESS_SECRET,
+      refreshSecret: parsed.JWT_REFRESH_SECRET,
+      accessExpiresIn: parsed.JWT_ACCESS_EXPIRES_IN,
+      refreshExpiresIn: parsed.JWT_REFRESH_EXPIRES_IN,
+      bcryptSaltRounds: parsed.BCRYPT_SALT_ROUNDS
+    },
+    admin: {
+      email: parsed.ADMIN_EMAIL,
+      password: parsed.ADMIN_PASSWORD
+    },
+    stripe: {
+      secretKey: parsed.STRIPE_SECRET_KEY,
+      webhookSecret: parsed.STRIPE_WEBHOOK_SECRET
+    },
+    google: {
+      clientId: parsed.GOOGLE_CLIENT_ID,
+      clientSecret: parsed.GOOGLE_CLIENT_SECRET,
+      callbackUrl: parsed.GOOGLE_CALLBACK_URL ?? `${appBaseUrl}/api/v1/auth/google/callback`
+    },
+    email: {
+      smtpHost: parsed.SMTP_HOST,
+      smtpPort: parsed.SMTP_PORT,
+      smtpUser: parsed.SMTP_USER,
+      smtpPass: parsed.SMTP_PASS,
+      from: parsed.EMAIL_FROM
+    },
+    cloudinary: {
+      cloudName: parsed.CLOUDINARY_CLOUD_NAME,
+      apiKey: parsed.CLOUDINARY_API_KEY,
+      apiSecret: parsed.CLOUDINARY_API_SECRET
     }
-  },
-  database: {
-    url: parsed.DATABASE_URL,
-    directUrl: parsed.DIRECT_URL,
-    connectTimeoutMs: parsed.DB_CONNECT_TIMEOUT_MS
-  },
-  jwt: {
-    accessSecret: parsed.JWT_ACCESS_SECRET,
-    refreshSecret: parsed.JWT_REFRESH_SECRET,
-    accessExpiresIn: parsed.JWT_ACCESS_EXPIRES_IN,
-    refreshExpiresIn: parsed.JWT_REFRESH_EXPIRES_IN,
-    bcryptSaltRounds: parsed.BCRYPT_SALT_ROUNDS
-  },
-  admin: {
-    email: parsed.ADMIN_EMAIL,
-    password: parsed.ADMIN_PASSWORD
-  },
-  stripe: {
-    secretKey: parsed.STRIPE_SECRET_KEY,
-    webhookSecret: parsed.STRIPE_WEBHOOK_SECRET
-  },
-  google: {
-    clientId: parsed.GOOGLE_CLIENT_ID,
-    clientSecret: parsed.GOOGLE_CLIENT_SECRET
-  },
-  email: {
-    smtpHost: parsed.SMTP_HOST,
-    smtpPort: parsed.SMTP_PORT,
-    smtpUser: parsed.SMTP_USER,
-    smtpPass: parsed.SMTP_PASS,
-    from: parsed.EMAIL_FROM
-  },
-  cloudinary: {
-    cloudName: parsed.CLOUDINARY_CLOUD_NAME,
-    apiKey: parsed.CLOUDINARY_API_KEY,
-    apiSecret: parsed.CLOUDINARY_API_SECRET
-  }
-});
+  };
+};
 
 export const formatEnvErrors = (error: z.ZodError): string => {
   return error.issues

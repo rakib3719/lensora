@@ -1,0 +1,109 @@
+import { clearAccessToken, setAccessToken } from '@/lib/auth-token';
+import { API_BASE_URL, apiClient } from '@/services/api-client';
+import type {
+  ApiResponse,
+  AuthSessionData,
+  AuthUser,
+  GoogleAuthOptions,
+  LoginPayload,
+  RegisterPayload,
+  ResendVerificationData,
+  VerifyEmailPayload,
+} from '@/types/auth';
+
+const sanitizeRelativeRedirect = (redirect?: string): string => {
+  if (!redirect) {
+    return '/dashboard';
+  }
+  const trimmed = redirect.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return '/dashboard';
+  }
+  return trimmed;
+};
+
+export const authService = {
+  async register(payload: RegisterPayload): Promise<AuthSessionData> {
+    const { data } = await apiClient.post<ApiResponse<AuthSessionData>>('/auth/register', payload, {
+      skipAuthRefresh: true,
+    });
+    setAccessToken(data.data.accessToken);
+    return data.data;
+  },
+
+  async login(payload: LoginPayload): Promise<AuthSessionData> {
+    const { data } = await apiClient.post<ApiResponse<AuthSessionData>>('/auth/login', payload, {
+      skipAuthRefresh: true,
+    });
+    setAccessToken(data.data.accessToken);
+    return data.data;
+  },
+
+  async refreshSession(options?: { silent?: boolean }): Promise<AuthSessionData> {
+    const { data } = await apiClient.post<ApiResponse<AuthSessionData>>(
+      '/auth/refresh',
+      {},
+      {
+        skipAuthRefresh: true,
+        skipErrorToast: options?.silent ?? false,
+      }
+    );
+    setAccessToken(data.data.accessToken);
+    return data.data;
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await apiClient.post<ApiResponse<null>>(
+        '/auth/logout',
+        {},
+        {
+          skipAuthRefresh: true,
+          skipErrorToast: true,
+        }
+      );
+    } finally {
+      clearAccessToken();
+    }
+  },
+
+  async logoutAll(): Promise<void> {
+    try {
+      await apiClient.post<ApiResponse<null>>('/auth/logout-all', {});
+    } finally {
+      clearAccessToken();
+    }
+  },
+
+  async getCurrentUser(options?: { silent?: boolean }): Promise<AuthUser> {
+    const { data } = await apiClient.get<ApiResponse<AuthUser>>('/auth/me', {
+      skipErrorToast: options?.silent ?? false,
+    });
+    return data.data;
+  },
+
+  async verifyEmail(payload: VerifyEmailPayload): Promise<AuthUser> {
+    const { data } = await apiClient.post<ApiResponse<AuthUser>>('/auth/verify-email', payload, {
+      skipAuthRefresh: true,
+    });
+    return data.data;
+  },
+
+  async resendVerificationEmail(): Promise<ResendVerificationData> {
+    const { data } = await apiClient.post<ApiResponse<ResendVerificationData>>(
+      '/auth/resend-verification',
+      {}
+    );
+    return data.data;
+  },
+
+  getGoogleAuthUrl(options?: GoogleAuthOptions): string {
+    const params = new URLSearchParams({
+      redirect: sanitizeRelativeRedirect(options?.redirect),
+    });
+    if (options?.role) {
+      params.set('role', options.role);
+    }
+    return `${API_BASE_URL}/auth/google?${params.toString()}`;
+  },
+};

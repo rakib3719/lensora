@@ -76,32 +76,54 @@ Last updated: 2026-12-22 (Asia/Dhaka)
 
 ---
 
-## 4. Missing Setup, Gaps & Known Warnings
+## 4. Identity, Auth, RBAC, Governance, Cloudflare R2 & Dashboard UI (Completed)
+
+- **Schema & Migration:** Added `RefreshToken` (`refresh_tokens`) and `EmailVerificationToken` (`email_verification_tokens`) models in `backend/prisma/schema.prisma`, regenerated Prisma Client, and applied additive migration `20261222142500_add_auth_tokens` to Neon via `npm run db:deploy`.
+- **Admin & Category Seeding (Verified Idempotent Twice on Neon):**
+  - Ran `npm run db:seed` twice back-to-back against Neon PostgreSQL: ensured 6 default Dhaka studio categories and a unique seeded `ADMIN` user (same UUID across repeated runs).
+- **Cloudflare R2 Storage System (`backend/src/app/utils/r2Storage.ts`):**
+  - Configured S3-compatible Cloudflare R2 client supporting both **public** (`R2_PUBLIC_BUCKET_NAME` + `R2_PUBLIC_URL`) and **private** (`R2_PRIVATE_BUCKET_NAME` + presigned GET URLs) buckets, magic-byte image validation (JPEG/PNG/WebP/AVIF, max 5 MB), and automatic previous-image cleanup when replacing or deleting user avatars.
+  - Endpoints: `GET /api/v1/users/me`, `PATCH /api/v1/users/me` (strict schema disallowing self-service `role`/`status`/`verificationStatus` edits), `POST /api/v1/users/me/avatar`, `DELETE /api/v1/users/me/avatar`, `PATCH /api/v1/users/owners/:userId/profile` (strict ownership check: Owner A cannot edit Owner B), `GET /api/v1/users/owners/me/approved-access` (`requireApprovedOwner`), `POST /api/v1/uploads/image`, `DELETE /api/v1/uploads/image` (ownership-prefix scoped).
+- **Admin Governance & User Management (`/api/v1/admin/users`):**
+  - Server-side `searchTerm` (name, email, studio business name), `role`, `status`, `emailVerified` (`true`/`false`), `ownerVerificationStatus` (`PENDING`/`APPROVED`/`REJECTED`), allowlisted `sortBy`/`sortOrder`, and `page`/`limit` pagination + real DB stats overview.
+  - Self-edit guards, **last active admin protection** against accidental demotion/blocking, non-bypassable owner approval (`STUDIO_OWNER` role changes initialize `PENDING` profile), explicit `PATCH /api/v1/admin/users/:userId/owner-verification`, immediate refresh-token revocation on block, and secret-free `AuditLog` entries.
+- **Lensora Dark Studio Dashboard UI (`frontend/`):**
+  - Redesigned `app/dashboard/layout.tsx`, `components/layout/sidebar.tsx`, `components/layout/header.tsx`, `app/dashboard/page.tsx` (role-adaptive Admin/Owner/Creator overview), `app/dashboard/users/page.tsx` (server-side search, Creator/Owner tabs, verified/unverified & status & owner-approval filters, sorting, pagination, block/unblock, role update, owner approve/reject), and `app/dashboard/profile/page.tsx` (profile editing + Cloudflare R2 photo upload/replace/delete + email verification resend).
+- **Disposable Governance & R2 Test Suite:**
+  - `backend/src/app/modules/admin-users/governance-and-r2.test.ts` verified double-seeding uniqueness, Creator admin denial (`403`), self-escalation rejection (`400`), Owner A vs Owner B isolation (`403`), pending vs approved owner access, immediate blocked-owner lockout (`403`), last-admin guard (`400`), allowlisted sorting, audit logs without secrets, and R2 upload/replace-cleanup/delete/cross-user-delete denial.
+- **Security Note:** Real R2/Resend/Admin credentials were placed exclusively in gitignored `backend/.env` (never in tracked `backend/.env.example`).
+
+---
+
+## 5. Missing Setup, Gaps & Known Warnings
 
 1. **Supplemental PostgreSQL integrity constraints not yet applied in Neon:**
    - `backend/prisma/migrations/20261222112238_init/migration.sql` contains only the Prisma-generated tables/indexes/FKs and does **not** include `backend/prisma/sql/integrity-constraints.sql`.
    - Read-only check confirmed `btree_gist` extension, `CHECK` constraints, `EXCLUDE USING gist` overlap exclusions (`slots`, active `bookings`), and `payments_one_paid_per_booking_uidx` are **not present** in Neon yet.
    - Because `20261222112238_init` is already applied, do **not** edit that historical migration; add a new additive migration before implementing slot/booking/payment mutations.
-2. **Initial seed not run yet:**
-   - `categories` table currently has `0` rows (6 default Dhaka studio categories pending seed; `ADMIN_EMAIL` / `ADMIN_PASSWORD` not yet configured in `backend/.env`).
-3. **Optional backend integrations not configured yet (expected for Phase 01):**
-   - JWT (`JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`), Stripe sandbox (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`), Google OAuth, SMTP Email, and Cloudinary are currently unset/disabled.
-4. **Frontend local environment & template cleanup pending:**
-   - `frontend/.env.local` has not been created yet (copy from `frontend/.env.example`).
-   - Duplicate `frontend/env.example` exists alongside `frontend/.env.example` (both now aligned to `/api/v1`).
+2. **Auth & Provider Environment Setup in `backend/.env`:**
+   - Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ char random secrets) and `ADMIN_EMAIL` / `ADMIN_PASSWORD`, then run `npm run db:seed` to create the seeded `ADMIN` user + 6 default Dhaka categories.
+   - Set `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (callback URI: `http://localhost:5000/api/v1/auth/google/callback`) to test live Google login.
+   - Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` (Google App Password), and `EMAIL_FROM` to enable live verification emails.
+3. **Frontend local environment & UI integration pending:**
+   - Create `frontend/.env.local` from `frontend/.env.example`.
+   - Wire login/register/verify-email/auth-callback UI pages and role-based dashboards to `frontend/hooks/use-auth.ts` and `frontend/hooks/use-admin-users.ts` in the next step.
    - Next.js `16.2.10` emits a deprecation warning on `frontend/middleware.ts` (`middleware` → `proxy` convention).
-   - `frontend/package.json` still uses starter name `frontend-template`, and pages still render starter template content.
-5. **`pg-connection-string` SSL mode warning:**
-   - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today; consider switching `DATABASE_URL` to `sslmode=verify-full` in `backend/.env` when updating credentials.
+4. **`pg-connection-string` SSL mode warning:**
+   - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today.
 
 ---
 
-## 5. Exact Next Command
+## 6. Exact Next Command
 
-Before implementing the first vertical slice (Identity & Permissions, then Listings/Slots/Booking), add the supplemental PostgreSQL integrity constraints as a new additive migration (leaving the applied `init` migration untouched):
+After adding `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` to `backend/.env`, seed the default studio categories and `ADMIN` user:
+
+```bash
+cd backend && npm run db:seed && npm run check
+```
+
+Before implementing studio/slot/booking writes, also add the supplemental PostgreSQL integrity constraints as a new additive migration:
 
 ```bash
 cd backend && npx prisma migrate dev --create-only --name add_integrity_constraints
 ```
-
-Then copy `backend/prisma/sql/integrity-constraints.sql` into the newly generated `migration.sql`, apply it with `npm run db:migrate`, and run `npm run db:seed` once `ADMIN_EMAIL` / `ADMIN_PASSWORD` (if desired) are set in `backend/.env`.

@@ -4,6 +4,16 @@ export const DEFAULT_TIMEZONE = 'Asia/Dhaka';
 export const DEFAULT_CURRENCY = 'BDT';
 export const DEFAULT_BOOKING_HOLD_MINUTES = 10;
 
+export const AUTH_COOKIES = {
+  REFRESH_TOKEN: 'lensora_refresh_token',
+  SESSION_FLAG: 'lensora_logged_in',
+  OAUTH_CONTEXT: 'lensora_oauth_ctx'
+} as const;
+
+export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const OAUTH_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
+export const PUBLIC_SIGNUP_ROLES = ['CREATOR', 'STUDIO_OWNER'] as const;
+
 export interface StudioCategorySeed {
   readonly name: string;
   readonly slug: string;
