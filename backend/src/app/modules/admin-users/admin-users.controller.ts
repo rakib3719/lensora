@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express';
 
 import AppError from '../../errors/AppError';
-import type { UserRole, UserStatus } from '../../interfaces/auth.interface';
+import type { UserRole, UserStatus, VerificationStatus } from '../../interfaces/auth.interface';
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import {
   listAdminUsers,
+  updateOwnerVerificationByAdmin,
   updateUserRoleByAdmin,
   updateUserStatusByAdmin
 } from './admin-users.service';
@@ -63,6 +64,27 @@ export const updateUserStatus = catchAsync(async (req: Request, res: Response) =
       user.status === 'BLOCKED'
         ? 'User blocked and active sessions revoked.'
         : 'User account reactivated.',
+    data: user
+  });
+});
+
+export const updateOwnerVerification = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) {
+    throw new AppError(401, 'Authentication required.');
+  }
+
+  const user = await updateOwnerVerificationByAdmin({
+    actorId: req.user.userId,
+    targetUserId: String(req.params.userId),
+    verificationStatus: req.body.verificationStatus as VerificationStatus,
+    rejectionReason:
+      typeof req.body.rejectionReason === 'string' ? req.body.rejectionReason : undefined
+  });
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: `Studio owner verification updated to ${req.body.verificationStatus}.`,
     data: user
   });
 });

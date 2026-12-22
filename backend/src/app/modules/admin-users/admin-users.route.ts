@@ -2,9 +2,15 @@ import { Router } from 'express';
 
 import { verifyAdmin, verifyAuth } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
-import { getUsers, updateUserRole, updateUserStatus } from './admin-users.controller';
+import {
+  getUsers,
+  updateOwnerVerification,
+  updateUserRole,
+  updateUserStatus
+} from './admin-users.controller';
 import {
   listAdminUsersSchema,
+  updateOwnerVerificationSchema,
   updateUserRoleSchema,
   updateUserStatusSchema
 } from './admin-users.validation';
@@ -19,6 +25,11 @@ adminUsersRouter.patch(
   '/:userId/status',
   validateRequest(updateUserStatusSchema),
   updateUserStatus
+);
+adminUsersRouter.patch(
+  '/:userId/owner-verification',
+  validateRequest(updateOwnerVerificationSchema),
+  updateOwnerVerification
 );
 
 export default adminUsersRouter;

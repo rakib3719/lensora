@@ -24,15 +24,19 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
 
   logger.info(`${signal} received. Shutting down gracefully...`);
 
+  const shutdownTimeoutMs = config.app.nodeEnv === 'development' ? 2000 : 10000;
   const forceExitTimer = setTimeout(() => {
     logger.error('Forced shutdown after timeout.');
-    process.exit(1);
-  }, 10000);
+    process.exit(exitCode);
+  }, shutdownTimeoutMs);
   forceExitTimer.unref();
 
   server.close(async () => {
     try {
-      await disconnectDatabase();
+      await Promise.race([
+        disconnectDatabase(),
+        new Promise((resolve) => setTimeout(resolve, 1500))
+      ]);
       logger.info('Database connections closed.');
       process.exit(exitCode);
     } catch (error: unknown) {
@@ -40,7 +44,12 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
       process.exit(1);
     }
   });
-  server.closeIdleConnections();
+
+  if (config.app.nodeEnv === 'development') {
+    server.closeAllConnections();
+  } else {
+    server.closeIdleConnections();
+  }
 };
 
 process.on('SIGTERM', () => {

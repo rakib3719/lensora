@@ -94,3 +94,36 @@ export const requireRole = (...allowedRoles: readonly UserRole[]): RequestHandle
 export const verifyAdmin: RequestHandler = requireRole('ADMIN');
 export const verifyStudioOwner: RequestHandler = requireRole('STUDIO_OWNER');
 export const verifyCreator: RequestHandler = requireRole('CREATOR');
+
+/**
+ * Ensures an authenticated STUDIO_OWNER has an APPROVED StudioOwnerProfile
+ * before performing studio-publishing or owner-approved actions.
+ */
+export const requireApprovedOwner: RequestHandler = async (req, _res, next) => {
+  try {
+    if (!req.user) {
+      throw new AppError(401, 'Authentication required.');
+    }
+
+    if (req.user.role !== 'STUDIO_OWNER') {
+      throw new AppError(403, 'Forbidden: only studio owners may access this resource.');
+    }
+
+    const prisma = getPrismaClient();
+    const profile = await prisma.studioOwnerProfile.findUnique({
+      where: { userId: req.user.userId },
+      select: { verificationStatus: true }
+    });
+
+    if (!profile || profile.verificationStatus !== 'APPROVED') {
+      throw new AppError(
+        403,
+        'Your studio owner account must be approved by an administrator before proceeding.'
+      );
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};

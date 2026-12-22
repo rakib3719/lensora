@@ -85,7 +85,11 @@ export interface AdminUsersStats {
   totalUsers: number;
   activeUsers: number;
   blockedUsers: number;
+  activeAdmins: number;
   verifiedUsers: number;
+  unverifiedUsers: number;
+  pendingOwners: number;
+  approvedOwners: number;
   byRole: Record<UserRole, number>;
 }
 
@@ -94,6 +98,8 @@ export interface AdminUsersListMeta {
   limit: number;
   total: number;
   totalPages: number;
+  hasNextPage: boolean;
+  hasPrevPage: boolean;
 }
 
 export interface AdminUsersListData {
@@ -101,10 +107,34 @@ export interface AdminUsersListData {
   stats: AdminUsersStats;
 }
 
+export type AdminUserSortField = 'createdAt' | 'fullName' | 'email' | 'role' | 'status';
+
 export interface AdminUsersQueryParams {
   searchTerm?: string;
   role?: UserRole;
   status?: UserStatus;
+  emailVerified?: 'true' | 'false';
+  ownerVerificationStatus?: VerificationStatus;
+  sortBy?: AdminUserSortField;
+  sortOrder?: 'asc' | 'desc';
   page?: number;
   limit?: number;
+}
+
+export interface UpdateMyProfilePayload {
+  fullName?: string;
+  phone?: string | null;
+  businessName?: string;
+  businessAddress?: string;
+}
+
+export interface AvatarUploadResult {
+  user: AuthUser;
+  storageKey: string;
+  previousRemoved: boolean;
+}
+
+export interface AvatarDeleteResult {
+  user: AuthUser;
+  deletedFromStorage: boolean;
 }

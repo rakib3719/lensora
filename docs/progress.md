@@ -76,19 +76,22 @@ Last updated: 2026-12-22 (Asia/Dhaka)
 
 ---
 
-## 4. Identity, Auth, RBAC & Frontend Auth Data Layer (Completed)
+## 4. Identity, Auth, RBAC, Governance, Cloudflare R2 & Dashboard UI (Completed)
 
 - **Schema & Migration:** Added `RefreshToken` (`refresh_tokens`) and `EmailVerificationToken` (`email_verification_tokens`) models in `backend/prisma/schema.prisma`, regenerated Prisma Client, and applied additive migration `20261222142500_add_auth_tokens` to Neon via `npm run db:deploy`.
-- **Backend Auth & RBAC (`/api/v1/auth`, `/api/v1/admin/users`):**
-  - Email/password signup (`CREATOR` and `STUDIO_OWNER` only; `ADMIN` seeded via `prisma/seed.ts`), login, `GET /me`, non-blocking email verification (`emailVerifiedAt` remains `null` until verified, Gmail App Password SMTP via Nodemailer), resend verification, rotated `HttpOnly` refresh tokens with family replay detection, `logout` / `logout-all`.
-  - Server-side Google OAuth 2.0 Authorization Code + PKCE (`S256`) + signed `state` + `HttpOnly` nonce cookie, accepting `role=CREATOR|STUDIO_OWNER`, verifying identity server-side via Google `tokeninfo`, and linking existing verified-email accounts without role escalation.
-  - `verifyAuth` (Bearer JWT + live DB `User.status` & `role` check) and `requireRole` / `verifyAdmin` middleware.
-  - Admin user endpoints (`GET /api/v1/admin/users` with real DB stats, `PATCH /:userId/role`, `PATCH /:userId/status` with immediate refresh-token revocation + `AuditLog`).
-- **Frontend Services & TanStack Query Hooks (No UI changes yet):**
-  - `frontend/lib/auth-token.ts` (in-memory access token only), `frontend/types/auth.ts`, `frontend/services/api-client.ts` (single-flight 401 refresh queue + `withCredentials: true`), `frontend/services/auth.service.ts`, `frontend/services/admin-users.service.ts`, `frontend/hooks/use-auth.ts`, `frontend/hooks/use-admin-users.ts`.
-- **Untested live external callbacks (missing credentials in `backend/.env`):**
-  - Live Google OAuth callback against Google servers (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set yet; full server logic + CSRF + account linking verified via Jest mocks).
-  - Live Gmail SMTP email delivery (`SMTP_USER`/`SMTP_PASS` not set yet; registration gracefully logs and succeeds without blocking).
+- **Admin & Category Seeding (Verified Idempotent Twice on Neon):**
+  - Ran `npm run db:seed` twice back-to-back against Neon PostgreSQL: ensured 6 default Dhaka studio categories and a unique seeded `ADMIN` user (same UUID across repeated runs).
+- **Cloudflare R2 Storage System (`backend/src/app/utils/r2Storage.ts`):**
+  - Configured S3-compatible Cloudflare R2 client supporting both **public** (`R2_PUBLIC_BUCKET_NAME` + `R2_PUBLIC_URL`) and **private** (`R2_PRIVATE_BUCKET_NAME` + presigned GET URLs) buckets, magic-byte image validation (JPEG/PNG/WebP/AVIF, max 5 MB), and automatic previous-image cleanup when replacing or deleting user avatars.
+  - Endpoints: `GET /api/v1/users/me`, `PATCH /api/v1/users/me` (strict schema disallowing self-service `role`/`status`/`verificationStatus` edits), `POST /api/v1/users/me/avatar`, `DELETE /api/v1/users/me/avatar`, `PATCH /api/v1/users/owners/:userId/profile` (strict ownership check: Owner A cannot edit Owner B), `GET /api/v1/users/owners/me/approved-access` (`requireApprovedOwner`), `POST /api/v1/uploads/image`, `DELETE /api/v1/uploads/image` (ownership-prefix scoped).
+- **Admin Governance & User Management (`/api/v1/admin/users`):**
+  - Server-side `searchTerm` (name, email, studio business name), `role`, `status`, `emailVerified` (`true`/`false`), `ownerVerificationStatus` (`PENDING`/`APPROVED`/`REJECTED`), allowlisted `sortBy`/`sortOrder`, and `page`/`limit` pagination + real DB stats overview.
+  - Self-edit guards, **last active admin protection** against accidental demotion/blocking, non-bypassable owner approval (`STUDIO_OWNER` role changes initialize `PENDING` profile), explicit `PATCH /api/v1/admin/users/:userId/owner-verification`, immediate refresh-token revocation on block, and secret-free `AuditLog` entries.
+- **Lensora Dark Studio Dashboard UI (`frontend/`):**
+  - Redesigned `app/dashboard/layout.tsx`, `components/layout/sidebar.tsx`, `components/layout/header.tsx`, `app/dashboard/page.tsx` (role-adaptive Admin/Owner/Creator overview), `app/dashboard/users/page.tsx` (server-side search, Creator/Owner tabs, verified/unverified & status & owner-approval filters, sorting, pagination, block/unblock, role update, owner approve/reject), and `app/dashboard/profile/page.tsx` (profile editing + Cloudflare R2 photo upload/replace/delete + email verification resend).
+- **Disposable Governance & R2 Test Suite:**
+  - `backend/src/app/modules/admin-users/governance-and-r2.test.ts` verified double-seeding uniqueness, Creator admin denial (`403`), self-escalation rejection (`400`), Owner A vs Owner B isolation (`403`), pending vs approved owner access, immediate blocked-owner lockout (`403`), last-admin guard (`400`), allowlisted sorting, audit logs without secrets, and R2 upload/replace-cleanup/delete/cross-user-delete denial.
+- **Security Note:** Real R2/Resend/Admin credentials were placed exclusively in gitignored `backend/.env` (never in tracked `backend/.env.example`).
 
 ---
 
