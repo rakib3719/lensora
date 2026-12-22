@@ -77,7 +77,7 @@ export interface ResendVerificationData {
 }
 
 export interface GoogleAuthOptions {
-  role: PublicSignupRole;
+  role?: PublicSignupRole;
   redirect?: string;
 }
 

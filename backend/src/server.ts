@@ -40,6 +40,7 @@ const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
       process.exit(1);
     }
   });
+  server.closeIdleConnections();
 };
 
 process.on('SIGTERM', () => {

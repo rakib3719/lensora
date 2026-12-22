@@ -1,9 +1,12 @@
 'use client';
 
+import { LayoutDashboard, Loader2, LogOut, Settings, Users } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Users, Settings } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+
+import { useLogout } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
 import { useAppStore } from '@/store/use-app-store';
 
@@ -15,9 +18,22 @@ const navigation = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const { sidebarOpen } = useAppStore();
+  const logoutMutation = useLogout();
 
   if (!sidebarOpen) return null;
+
+  const handleLogout = async () => {
+    try {
+      await logoutMutation.mutateAsync();
+      toast.success('Logged out successfully.');
+      router.replace('/login');
+      router.refresh();
+    } catch {
+      router.replace('/login');
+    }
+  };
 
   return (
     <aside className="w-64 flex flex-col border-r bg-card h-screen sticky top-0 md:flex">
@@ -52,6 +68,21 @@ export function Sidebar() {
           );
         })}
       </nav>
+      <div className="p-4 border-t">
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={logoutMutation.isPending}
+          className="w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-60 cursor-pointer"
+        >
+          {logoutMutation.isPending ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <LogOut className="w-4 h-4" />
+          )}
+          <span>{logoutMutation.isPending ? 'Logging out...' : 'Log out'}</span>
+        </button>
+      </div>
     </aside>
   );
 }

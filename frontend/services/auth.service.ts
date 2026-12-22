@@ -97,11 +97,13 @@ export const authService = {
     return data.data;
   },
 
-  getGoogleAuthUrl(options: GoogleAuthOptions): string {
+  getGoogleAuthUrl(options?: GoogleAuthOptions): string {
     const params = new URLSearchParams({
-      role: options.role,
-      redirect: sanitizeRelativeRedirect(options.redirect),
+      redirect: sanitizeRelativeRedirect(options?.redirect),
     });
+    if (options?.role) {
+      params.set('role', options.role);
+    }
     return `${API_BASE_URL}/auth/google?${params.toString()}`;
   },
 };

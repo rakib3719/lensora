@@ -119,12 +119,12 @@ export function useResendVerificationEmail() {
 
 export function useGoogleLogin() {
   const getGoogleAuthUrl = useCallback(
-    (options: GoogleAuthOptions) => authService.getGoogleAuthUrl(options),
+    (options?: GoogleAuthOptions) => authService.getGoogleAuthUrl(options),
     []
   );
 
   const startGoogleLogin = useCallback(
-    (options: GoogleAuthOptions) => {
+    (options?: GoogleAuthOptions) => {
       if (typeof window === 'undefined') {
         return;
       }
