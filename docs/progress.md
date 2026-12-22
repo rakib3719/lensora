@@ -76,32 +76,51 @@ Last updated: 2026-12-22 (Asia/Dhaka)
 
 ---
 
-## 4. Missing Setup, Gaps & Known Warnings
+## 4. Identity, Auth, RBAC & Frontend Auth Data Layer (Completed)
+
+- **Schema & Migration:** Added `RefreshToken` (`refresh_tokens`) and `EmailVerificationToken` (`email_verification_tokens`) models in `backend/prisma/schema.prisma`, regenerated Prisma Client, and applied additive migration `20261222142500_add_auth_tokens` to Neon via `npm run db:deploy`.
+- **Backend Auth & RBAC (`/api/v1/auth`, `/api/v1/admin/users`):**
+  - Email/password signup (`CREATOR` and `STUDIO_OWNER` only; `ADMIN` seeded via `prisma/seed.ts`), login, `GET /me`, non-blocking email verification (`emailVerifiedAt` remains `null` until verified, Gmail App Password SMTP via Nodemailer), resend verification, rotated `HttpOnly` refresh tokens with family replay detection, `logout` / `logout-all`.
+  - Server-side Google OAuth 2.0 Authorization Code + PKCE (`S256`) + signed `state` + `HttpOnly` nonce cookie, accepting `role=CREATOR|STUDIO_OWNER`, verifying identity server-side via Google `tokeninfo`, and linking existing verified-email accounts without role escalation.
+  - `verifyAuth` (Bearer JWT + live DB `User.status` & `role` check) and `requireRole` / `verifyAdmin` middleware.
+  - Admin user endpoints (`GET /api/v1/admin/users` with real DB stats, `PATCH /:userId/role`, `PATCH /:userId/status` with immediate refresh-token revocation + `AuditLog`).
+- **Frontend Services & TanStack Query Hooks (No UI changes yet):**
+  - `frontend/lib/auth-token.ts` (in-memory access token only), `frontend/types/auth.ts`, `frontend/services/api-client.ts` (single-flight 401 refresh queue + `withCredentials: true`), `frontend/services/auth.service.ts`, `frontend/services/admin-users.service.ts`, `frontend/hooks/use-auth.ts`, `frontend/hooks/use-admin-users.ts`.
+- **Untested live external callbacks (missing credentials in `backend/.env`):**
+  - Live Google OAuth callback against Google servers (`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set yet; full server logic + CSRF + account linking verified via Jest mocks).
+  - Live Gmail SMTP email delivery (`SMTP_USER`/`SMTP_PASS` not set yet; registration gracefully logs and succeeds without blocking).
+
+---
+
+## 5. Missing Setup, Gaps & Known Warnings
 
 1. **Supplemental PostgreSQL integrity constraints not yet applied in Neon:**
    - `backend/prisma/migrations/20261222112238_init/migration.sql` contains only the Prisma-generated tables/indexes/FKs and does **not** include `backend/prisma/sql/integrity-constraints.sql`.
    - Read-only check confirmed `btree_gist` extension, `CHECK` constraints, `EXCLUDE USING gist` overlap exclusions (`slots`, active `bookings`), and `payments_one_paid_per_booking_uidx` are **not present** in Neon yet.
    - Because `20261222112238_init` is already applied, do **not** edit that historical migration; add a new additive migration before implementing slot/booking/payment mutations.
-2. **Initial seed not run yet:**
-   - `categories` table currently has `0` rows (6 default Dhaka studio categories pending seed; `ADMIN_EMAIL` / `ADMIN_PASSWORD` not yet configured in `backend/.env`).
-3. **Optional backend integrations not configured yet (expected for Phase 01):**
-   - JWT (`JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`), Stripe sandbox (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`), Google OAuth, SMTP Email, and Cloudinary are currently unset/disabled.
-4. **Frontend local environment & template cleanup pending:**
-   - `frontend/.env.local` has not been created yet (copy from `frontend/.env.example`).
-   - Duplicate `frontend/env.example` exists alongside `frontend/.env.example` (both now aligned to `/api/v1`).
+2. **Auth & Provider Environment Setup in `backend/.env`:**
+   - Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ char random secrets) and `ADMIN_EMAIL` / `ADMIN_PASSWORD`, then run `npm run db:seed` to create the seeded `ADMIN` user + 6 default Dhaka categories.
+   - Set `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (callback URI: `http://localhost:5000/api/v1/auth/google/callback`) to test live Google login.
+   - Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` (Google App Password), and `EMAIL_FROM` to enable live verification emails.
+3. **Frontend local environment & UI integration pending:**
+   - Create `frontend/.env.local` from `frontend/.env.example`.
+   - Wire login/register/verify-email/auth-callback UI pages and role-based dashboards to `frontend/hooks/use-auth.ts` and `frontend/hooks/use-admin-users.ts` in the next step.
    - Next.js `16.2.10` emits a deprecation warning on `frontend/middleware.ts` (`middleware` → `proxy` convention).
-   - `frontend/package.json` still uses starter name `frontend-template`, and pages still render starter template content.
-5. **`pg-connection-string` SSL mode warning:**
-   - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today; consider switching `DATABASE_URL` to `sslmode=verify-full` in `backend/.env` when updating credentials.
+4. **`pg-connection-string` SSL mode warning:**
+   - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today.
 
 ---
 
-## 5. Exact Next Command
+## 6. Exact Next Command
 
-Before implementing the first vertical slice (Identity & Permissions, then Listings/Slots/Booking), add the supplemental PostgreSQL integrity constraints as a new additive migration (leaving the applied `init` migration untouched):
+After adding `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` to `backend/.env`, seed the default studio categories and `ADMIN` user:
+
+```bash
+cd backend && npm run db:seed && npm run check
+```
+
+Before implementing studio/slot/booking writes, also add the supplemental PostgreSQL integrity constraints as a new additive migration:
 
 ```bash
 cd backend && npx prisma migrate dev --create-only --name add_integrity_constraints
 ```
-
-Then copy `backend/prisma/sql/integrity-constraints.sql` into the newly generated `migration.sql`, apply it with `npm run db:migrate`, and run `npm run db:seed` once `ADMIN_EMAIL` / `ADMIN_PASSWORD` (if desired) are set in `backend/.env`.

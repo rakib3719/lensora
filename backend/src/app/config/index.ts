@@ -60,6 +60,21 @@ export const requireStripeConfig = (cfg: AppConfig = config) =>
     }
   );
 
+export const requireGoogleConfig = (cfg: AppConfig = config) =>
+  requireFeatureGroup(
+    'Google OAuth',
+    z.object({
+      GOOGLE_CLIENT_ID: z.string().min(1, 'GOOGLE_CLIENT_ID is required.'),
+      GOOGLE_CLIENT_SECRET: z.string().min(1, 'GOOGLE_CLIENT_SECRET is required.'),
+      callbackUrl: z.string().url('GOOGLE_CALLBACK_URL must be a valid URL.')
+    }),
+    {
+      GOOGLE_CLIENT_ID: cfg.google.clientId,
+      GOOGLE_CLIENT_SECRET: cfg.google.clientSecret,
+      callbackUrl: cfg.google.callbackUrl
+    }
+  );
+
 export const requireEmailConfig = (cfg: AppConfig = config) =>
   requireFeatureGroup(
     'Email (SMTP)',

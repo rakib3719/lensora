@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 
 import config from '../config';
+import adminUsersRouter from '../modules/admin-users/admin-users.route';
+import authRouter from '../modules/auth/auth.route';
 import sendResponse from '../utils/sendResponse';
 
 const router = Router();
@@ -18,5 +20,8 @@ router.get('/', (_req: Request, res: Response) => {
     }
   });
 });
+
+router.use('/auth', authRouter);
+router.use('/admin/users', adminUsersRouter);
 
 export default router;
