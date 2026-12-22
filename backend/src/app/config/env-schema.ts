@@ -73,6 +73,16 @@ export const envSchema = z.object({
   CLOUDINARY_API_KEY: optionalNonEmptyString(),
   CLOUDINARY_API_SECRET: optionalNonEmptyString(),
 
+  R2_ACCOUNT_ID: optionalNonEmptyString(),
+  R2_ACCESS_KEY_ID: optionalNonEmptyString(),
+  R2_SECRET_ACCESS_KEY: optionalNonEmptyString(),
+  R2_ENDPOINT: optionalUrlString(),
+  R2_PUBLIC_BUCKET_NAME: optionalNonEmptyString(),
+  R2_PRIVATE_BUCKET_NAME: optionalNonEmptyString(),
+  R2_PUBLIC_URL: optionalUrlString(),
+
+  RESEND_API_KEY: optionalNonEmptyString(),
+
   BOOKING_HOLD_MINUTES: z.preprocess(
     emptyToUndefined,
     z.coerce.number().int().min(1).max(60).default(10)
@@ -145,6 +155,18 @@ export interface AppConfig {
     readonly apiKey: string | undefined;
     readonly apiSecret: string | undefined;
   };
+  readonly r2: {
+    readonly accountId: string | undefined;
+    readonly accessKeyId: string | undefined;
+    readonly secretAccessKey: string | undefined;
+    readonly endpoint: string | undefined;
+    readonly publicBucketName: string | undefined;
+    readonly privateBucketName: string | undefined;
+    readonly publicUrl: string | undefined;
+  };
+  readonly resend: {
+    readonly apiKey: string | undefined;
+  };
 }
 
 const parseCorsOrigins = (parsed: ParsedEnv): string[] => {
@@ -210,6 +232,18 @@ export const buildConfig = (parsed: ParsedEnv): AppConfig => {
       cloudName: parsed.CLOUDINARY_CLOUD_NAME,
       apiKey: parsed.CLOUDINARY_API_KEY,
       apiSecret: parsed.CLOUDINARY_API_SECRET
+    },
+    r2: {
+      accountId: parsed.R2_ACCOUNT_ID,
+      accessKeyId: parsed.R2_ACCESS_KEY_ID,
+      secretAccessKey: parsed.R2_SECRET_ACCESS_KEY,
+      endpoint: parsed.R2_ENDPOINT?.replace(/\/+$/, ''),
+      publicBucketName: parsed.R2_PUBLIC_BUCKET_NAME,
+      privateBucketName: parsed.R2_PRIVATE_BUCKET_NAME,
+      publicUrl: parsed.R2_PUBLIC_URL?.replace(/\/+$/, '')
+    },
+    resend: {
+      apiKey: parsed.RESEND_API_KEY
     }
   };
 };

@@ -464,6 +464,15 @@ const checkOptionalIntegrations = (cfg: AppConfig | null): CheckEntry[] => {
       SMTP_PASS: cfg.email.smtpPass,
       EMAIL_FROM: cfg.email.from
     }),
+    evaluateGroup('Cloudflare R2', {
+      R2_ACCOUNT_ID: cfg.r2.accountId,
+      R2_ACCESS_KEY_ID: cfg.r2.accessKeyId,
+      R2_SECRET_ACCESS_KEY: cfg.r2.secretAccessKey,
+      R2_ENDPOINT: cfg.r2.endpoint,
+      R2_PUBLIC_BUCKET_NAME: cfg.r2.publicBucketName,
+      R2_PRIVATE_BUCKET_NAME: cfg.r2.privateBucketName,
+      R2_PUBLIC_URL: cfg.r2.publicUrl
+    }),
     evaluateGroup('Cloudinary', {
       CLOUDINARY_CLOUD_NAME: cfg.cloudinary.cloudName,
       CLOUDINARY_API_KEY: cfg.cloudinary.apiKey,

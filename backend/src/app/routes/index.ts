@@ -3,6 +3,8 @@ import { Router, type Request, type Response } from 'express';
 import config from '../config';
 import adminUsersRouter from '../modules/admin-users/admin-users.route';
 import authRouter from '../modules/auth/auth.route';
+import uploadsRouter from '../modules/users/uploads.route';
+import usersRouter from '../modules/users/users.route';
 import sendResponse from '../utils/sendResponse';
 
 const router = Router();
@@ -22,6 +24,8 @@ router.get('/', (_req: Request, res: Response) => {
 });
 
 router.use('/auth', authRouter);
+router.use('/users', usersRouter);
+router.use('/uploads', uploadsRouter);
 router.use('/admin/users', adminUsersRouter);
 
 export default router;
