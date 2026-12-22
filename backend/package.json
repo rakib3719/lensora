@@ -7,7 +7,7 @@
     "seed": "tsx prisma/seed.ts"
   },
   "scripts": {
-    "dev": "tsx watch --include src --include .env src/server.ts",
+    "dev": "tsx watch --clear-screen=false --include \"src/**/*.ts\" --include .env --exclude dist src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "check": "tsx scripts/check.ts",

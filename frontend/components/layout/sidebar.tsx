@@ -31,9 +31,21 @@ export function Sidebar() {
   const navItems = [
     { name: 'Overview', href: '/dashboard', icon: LayoutDashboard, visible: true },
     {
+      name: 'My Studios & Rooms',
+      href: '/dashboard/studios',
+      icon: Building2,
+      visible: user?.role === 'STUDIO_OWNER',
+    },
+    {
       name: 'User Management',
       href: '/dashboard/users',
       icon: Users,
+      visible: user?.role === 'ADMIN',
+    },
+    {
+      name: 'Studios & Rooms',
+      href: '/dashboard/admin/studios',
+      icon: Building2,
       visible: user?.role === 'ADMIN',
     },
     { name: 'Profile', href: '/dashboard/profile', icon: UserCircle, visible: true },
@@ -70,7 +82,7 @@ export function Sidebar() {
         aria-hidden="true"
       />
 
-      <aside className="fixed lg:sticky top-0 left-0 z-50 w-[260px] shrink-0 flex flex-col border-r border-white/10 bg-[#0C0C0F]/95 backdrop-blur-xl h-screen">
+      <aside className="fixed lg:static inset-y-0 left-0 z-50 w-[260px] shrink-0 flex flex-col border-r border-white/10 bg-[#0C0C0F]/95 backdrop-blur-xl h-full">
         <div className="h-16 flex items-center justify-between px-6 border-b border-white/10">
           <LensoraLogo href="/dashboard" size="sm" />
           <button

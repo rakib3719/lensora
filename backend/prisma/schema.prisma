@@ -224,23 +224,26 @@ model Studio {
 }
 
 model StudioRoom {
-  id          String   @id @default(uuid())
-  studioId    String
-  name        String
-  description String?
-  capacity    Int
-  hourlyRate  Int
-  currency    String   @default("BDT")
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+  id               String    @id @default(uuid())
+  studioId         String
+  name             String
+  description      String?
+  capacity         Int
+  hourlyRate       Int
+  currency         String    @default("BDT")
+  isActive         Boolean   @default(true)
+  isBlockedByAdmin Boolean   @default(false)
+  adminBlockReason String?
+  blockedAt        DateTime? @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(6)
 
   studio            Studio             @relation(fields: [studioId], references: [id], onDelete: Cascade)
   availabilityRules AvailabilityRule[]
   slots             Slot[]
   bookings          Booking[]
 
-  @@index([studioId, isActive])
+  @@index([studioId, isActive, isBlockedByAdmin])
   @@index([hourlyRate, capacity])
   @@map("studio_rooms")
 }

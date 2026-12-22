@@ -132,11 +132,28 @@ export default function DashboardPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           {isAdmin && (
+            <>
+              <Link
+                href="/dashboard/users"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-sm font-semibold transition-colors shadow-[0_10px_28px_-12px_rgba(242,103,22,0.75)]"
+              >
+                <span>Manage Users</span>
+                <ArrowUpRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/dashboard/admin/studios"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/12 bg-[#141418] hover:border-[#F26716]/50 text-sm font-medium text-[#F9F8F6] transition-colors"
+              >
+                <span>Studios &amp; Rooms</span>
+              </Link>
+            </>
+          )}
+          {user?.role === 'STUDIO_OWNER' && (
             <Link
-              href="/dashboard/users"
+              href="/dashboard/studios"
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-sm font-semibold transition-colors shadow-[0_10px_28px_-12px_rgba(242,103,22,0.75)]"
             >
-              <span>Manage Users</span>
+              <span>My Studios &amp; Rooms</span>
               <ArrowUpRight className="h-4 w-4" />
             </Link>
           )}
