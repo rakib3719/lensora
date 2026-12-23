@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 
 import jwt, { type SignOptions } from 'jsonwebtoken';
 
-import { OAUTH_STATE_TTL_SECONDS } from '../constants';
+import {
+  JWT_AUDIENCE,
+  JWT_ISSUER,
+  OAUTH_STATE_TTL_SECONDS,
+  PASSWORD_RESET_TTL_SECONDS
+} from '../constants';
 import AppError from '../errors/AppError';
 import type { PublicSignupRole, UserRole } from '../interfaces/auth.interface';
 
@@ -25,6 +30,12 @@ export interface GoogleOAuthStatePayload {
   role: PublicSignupRole;
   redirect: string;
   type: 'google_oauth_state';
+}
+
+export interface PasswordResetTokenPayload {
+  sub: string;
+  fp: string;
+  type: 'password_reset';
 }
 
 const DURATION_PATTERN = /^(\d+)\s*(ms|s|m|h|d)$/i;
@@ -76,15 +87,19 @@ export const signAccessToken = (
 ): string => {
   return jwt.sign({ ...payload, type: 'access' }, secret, {
     expiresIn: expiresIn as SignOptions['expiresIn'],
-    algorithm: 'HS256'
+    algorithm: 'HS256',
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE
   });
 };
 
 export const verifyAccessToken = (token: string, secret: string): AccessTokenPayload => {
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as Partial<
-      AccessTokenPayload & jwt.JwtPayload
-    >;
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }) as Partial<AccessTokenPayload & jwt.JwtPayload>;
     if (
       !decoded ||
       decoded.type !== 'access' ||
@@ -119,15 +134,19 @@ export const signRefreshToken = (
 ): string => {
   return jwt.sign({ ...payload, type: 'refresh' }, secret, {
     expiresIn: expiresIn as SignOptions['expiresIn'],
-    algorithm: 'HS256'
+    algorithm: 'HS256',
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE
   });
 };
 
 export const verifyRefreshToken = (token: string, secret: string): RefreshTokenPayload => {
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as Partial<
-      RefreshTokenPayload & jwt.JwtPayload
-    >;
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }) as Partial<RefreshTokenPayload & jwt.JwtPayload>;
     if (
       !decoded ||
       decoded.type !== 'refresh' ||
@@ -161,15 +180,19 @@ export const signOAuthState = (
 ): string => {
   return jwt.sign({ ...payload, type: 'google_oauth_state' }, secret, {
     expiresIn: OAUTH_STATE_TTL_SECONDS,
-    algorithm: 'HS256'
+    algorithm: 'HS256',
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE
   });
 };
 
 export const verifyOAuthState = (token: string, secret: string): GoogleOAuthStatePayload => {
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as Partial<
-      GoogleOAuthStatePayload & jwt.JwtPayload
-    >;
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }) as Partial<GoogleOAuthStatePayload & jwt.JwtPayload>;
     if (
       !decoded ||
       decoded.type !== 'google_oauth_state' ||
@@ -191,5 +214,61 @@ export const verifyOAuthState = (token: string, secret: string): GoogleOAuthStat
       throw error;
     }
     throw new AppError(400, 'OAuth state expired or invalid.');
+  }
+};
+
+export const createPasswordFingerprint = (passwordHash: string | null): string => {
+  return crypto
+    .createHash('sha256')
+    .update(passwordHash ?? 'NO_PASSWORD')
+    .digest('hex')
+    .slice(0, 24);
+};
+
+export const signPasswordResetToken = (
+  payload: Omit<PasswordResetTokenPayload, 'type'>,
+  secret: string
+): string => {
+  return jwt.sign({ ...payload, type: 'password_reset' }, secret, {
+    expiresIn: PASSWORD_RESET_TTL_SECONDS,
+    algorithm: 'HS256',
+    issuer: JWT_ISSUER,
+    audience: JWT_AUDIENCE
+  });
+};
+
+export const verifyPasswordResetToken = (
+  token: string,
+  secret: string
+): PasswordResetTokenPayload => {
+  try {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }) as Partial<PasswordResetTokenPayload & jwt.JwtPayload>;
+
+    if (
+      !decoded ||
+      decoded.type !== 'password_reset' ||
+      typeof decoded.sub !== 'string' ||
+      typeof decoded.fp !== 'string'
+    ) {
+      throw new AppError(400, 'Invalid password reset token.');
+    }
+
+    return {
+      sub: decoded.sub,
+      fp: decoded.fp,
+      type: 'password_reset'
+    };
+  } catch (error: unknown) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    if (error instanceof jwt.TokenExpiredError) {
+      throw new AppError(400, 'Password reset link has expired. Please request a new one.');
+    }
+    throw new AppError(400, 'Invalid or tampered password reset link.');
   }
 };

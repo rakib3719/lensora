@@ -4,7 +4,10 @@ import rateLimit from 'express-rate-limit';
 import config from '../../config';
 import { verifyAuth } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
+import { verifyCookieRequestOrigin } from '../../utils/authCookies';
 import {
+  changePassword,
+  forgotPassword,
   getMe,
   googleAuthCallback,
   googleAuthStart,
@@ -14,21 +17,38 @@ import {
   refresh,
   register,
   resendVerification,
+  resetPassword,
   verifyEmail
 } from './auth.controller';
 import {
+  changePasswordSchema,
+  forgotPasswordSchema,
   googleStartQuerySchema,
   loginSchema,
   registerSchema,
+  resetPasswordSchema,
   verifyEmailBodySchema,
   verifyEmailQuerySchema
 } from './auth.validation';
 
 const authRouter = Router();
 
-const authRateLimiter = rateLimit({
+const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: 15,
+  skipSuccessfulRequests: true,
+  skip: () => config.app.nodeEnv === 'test',
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many failed login attempts. Please wait 15 minutes and try again.'
+  }
+});
+
+const authActionRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
   skip: () => config.app.nodeEnv === 'test',
   standardHeaders: 'draft-8',
   legacyHeaders: false,
@@ -38,16 +58,48 @@ const authRateLimiter = rateLimit({
   }
 });
 
-authRouter.post('/register', authRateLimiter, validateRequest(registerSchema), register);
-authRouter.post('/login', authRateLimiter, validateRequest(loginSchema), login);
-authRouter.post('/refresh', authRateLimiter, refresh);
-authRouter.post('/logout', logout);
+const refreshRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  skip: () => config.app.nodeEnv === 'test',
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many session refresh requests. Please try again shortly.'
+  }
+});
+
+authRouter.post('/register', authActionRateLimiter, validateRequest(registerSchema), register);
+authRouter.post('/login', loginRateLimiter, validateRequest(loginSchema), login);
+authRouter.post('/refresh', refreshRateLimiter, verifyCookieRequestOrigin, refresh);
+authRouter.post('/logout', verifyCookieRequestOrigin, logout);
 authRouter.post('/logout-all', verifyAuth, logoutAll);
 authRouter.get('/me', verifyAuth, getMe);
 
+authRouter.post(
+  '/change-password',
+  authActionRateLimiter,
+  verifyAuth,
+  validateRequest(changePasswordSchema),
+  changePassword
+);
+authRouter.post(
+  '/forgot-password',
+  authActionRateLimiter,
+  validateRequest(forgotPasswordSchema),
+  forgotPassword
+);
+authRouter.post(
+  '/reset-password',
+  authActionRateLimiter,
+  validateRequest(resetPasswordSchema),
+  resetPassword
+);
+
 authRouter.post('/verify-email', validateRequest(verifyEmailBodySchema), verifyEmail);
 authRouter.get('/verify-email', validateRequest(verifyEmailQuerySchema), verifyEmail);
-authRouter.post('/resend-verification', authRateLimiter, verifyAuth, resendVerification);
+authRouter.post('/resend-verification', authActionRateLimiter, verifyAuth, resendVerification);
 
 authRouter.get('/google', validateRequest(googleStartQuerySchema), googleAuthStart);
 authRouter.get('/google/callback', googleAuthCallback);
