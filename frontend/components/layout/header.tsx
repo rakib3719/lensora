@@ -33,6 +33,9 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   users: 'Users',
   admin: 'Admin',
   profile: 'Profile & Security',
+  payments: 'Payments',
+  wallet: 'Wallet & Withdrawals',
+  withdrawals: 'Withdrawals',
 };
 
 export function Header() {

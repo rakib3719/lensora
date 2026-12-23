@@ -8,17 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useRefreshSession } from '@/hooks/use-auth';
-
-const getSafeRedirect = (value: string | null): string => {
-  if (!value) {
-    return '/dashboard';
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
-    return '/dashboard';
-  }
-  return trimmed;
-};
+import { getPostLoginRedirect } from '@/lib/auth-redirect';
 
 function AuthCallbackContent() {
   const router = useRouter();
@@ -33,11 +23,9 @@ function AuthCallbackContent() {
     }
     startedRef.current = true;
 
-    const redirectTarget = getSafeRedirect(searchParams.get('redirect'));
-
     void refreshSession({ silent: true })
-      .then(() => {
-        router.replace(redirectTarget);
+      .then((session) => {
+        router.replace(getPostLoginRedirect(session.user, searchParams.get('redirect')));
       })
       .catch(() => {
         setFailed(true);

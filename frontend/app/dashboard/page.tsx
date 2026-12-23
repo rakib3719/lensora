@@ -3,6 +3,8 @@
 import {
   ArrowUpRight,
   BadgeCheck,
+  BadgeDollarSign,
+  Banknote,
   Building2,
   CalendarCheck2,
   Camera,
@@ -25,7 +27,11 @@ import { StudioStatusBadge } from '@/components/studios/studio-badges';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAdminUsers } from '@/hooks/use-admin-users';
 import { useCurrentUser, useResendVerificationEmail } from '@/hooks/use-auth';
+import { usePaymentHistory } from '@/hooks/use-payments';
 import { useOwnerStudios } from '@/hooks/use-studios';
+
+const money = (v: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(v / 100);
 
 function StatCard({
   label,
@@ -33,12 +39,14 @@ function StatCard({
   sublabel,
   icon: Icon,
   accent = 'orange',
+  href,
 }: {
   label: string;
   value: string | number;
   sublabel: string;
   icon: typeof Users;
   accent?: 'orange' | 'emerald' | 'amber' | 'red';
+  href?: string;
 }) {
   const accentStyles = {
     orange: 'bg-[#F26716]/15 border-[#F26716]/35 text-[#F26716]',
@@ -47,8 +55,8 @@ function StatCard({
     red: 'bg-red-500/15 border-red-500/30 text-red-400',
   }[accent];
 
-  return (
-    <div className="rounded-3xl border border-white/10 bg-[#111114]/90 p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-white/20 transition-colors">
+  const card = (
+    <>
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-medium uppercase tracking-[0.14em] text-[#A1A1AA]">
           {label}
@@ -63,8 +71,19 @@ function StatCard({
         <p className="text-3xl font-semibold tracking-tight text-[#FAFAFA] truncate">{value}</p>
         <p className="text-xs text-[#A3A3A3] mt-1 truncate">{sublabel}</p>
       </div>
-    </div>
+    </>
   );
+  const className =
+    'rounded-3xl border border-white/10 bg-[#111114]/90 p-5 sm:p-6 flex flex-col justify-between gap-4 hover:border-white/20 transition-colors';
+
+  if (href) {
+    return (
+      <Link href={href} className={className}>
+        {card}
+      </Link>
+    );
+  }
+  return <div className={className}>{card}</div>;
 }
 
 export default function DashboardPage() {
@@ -82,6 +101,11 @@ export default function DashboardPage() {
   const { data: ownerStudiosRes, isLoading: ownerStudiosLoading } = useOwnerStudios(
     { page: 1, limit: 4 },
     { enabled: isApprovedOwner }
+  );
+
+  const { data: paymentHistory, isLoading: paymentHistoryLoading } = usePaymentHistory(
+    { page: 1, limit: 1 },
+    { enabled: isAdmin }
   );
 
   const handleResendVerification = async () => {
@@ -160,6 +184,13 @@ export default function DashboardPage() {
               >
                 <span>Studios &amp; Rooms</span>
               </Link>
+              <Link
+                href="/dashboard/admin/withdrawals"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/12 bg-[#141418] hover:border-[#F26716]/50 text-sm font-medium text-[#F9F8F6] transition-colors"
+              >
+                <Banknote className="h-4 w-4 text-[#F26716]" />
+                <span>Withdrawals</span>
+              </Link>
             </>
           )}
           {user?.role === 'STUDIO_OWNER' && (
@@ -210,8 +241,8 @@ export default function DashboardPage() {
       {isAdmin && (
         <>
           {adminLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((i) => (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+              {[1, 2, 3, 4, 5].map((i) => (
                 <div
                   key={i}
                   className="h-36 rounded-3xl border border-white/10 bg-[#111114] animate-pulse"
@@ -220,7 +251,7 @@ export default function DashboardPage() {
             </div>
           ) : stats ? (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <StatCard
                   label="Total Users"
                   value={stats.totalUsers}
@@ -248,6 +279,20 @@ export default function DashboardPage() {
                   sublabel={`${stats.approvedOwners} approved studio owner${stats.approvedOwners === 1 ? '' : 's'}`}
                   icon={ShieldAlert}
                   accent={stats.pendingOwners > 0 ? 'orange' : 'emerald'}
+                />
+                <StatCard
+                  label="Platform Commission"
+                  value={
+                    paymentHistoryLoading ? '—' : money(paymentHistory?.summary.commission ?? 0)
+                  }
+                  sublabel={
+                    paymentHistory
+                      ? `10% of ${money(paymentHistory.summary.grossPaid)} paid volume · view payments`
+                      : 'No paid payments yet · view payments'
+                  }
+                  icon={BadgeDollarSign}
+                  accent="emerald"
+                  href="/dashboard/payments"
                 />
               </div>
 

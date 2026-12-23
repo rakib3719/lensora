@@ -2,7 +2,7 @@
 
 import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { usePathname, useRouter } from 'next/navigation';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 
 import { useCurrentUser } from '@/hooks/use-auth';
 import { clearClientSessionFlag } from '@/lib/auth-token';
@@ -15,10 +15,21 @@ export function DashboardAuthGuard({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const pathname = usePathname();
   const { data: user, isLoading, isFetching } = useCurrentUser();
+  const hadAuthenticatedSessionRef = useRef(false);
 
   useEffect(() => {
+    if (user) {
+      hadAuthenticatedSessionRef.current = true;
+      return;
+    }
+
     if (!isLoading && !isFetching && !user) {
       clearClientSessionFlag();
+      if (hadAuthenticatedSessionRef.current) {
+        hadAuthenticatedSessionRef.current = false;
+        router.replace('/login');
+        return;
+      }
       const target = pathname && pathname !== '/dashboard' ? pathname : '/dashboard';
       router.replace(`/login?redirect=${encodeURIComponent(target)}`);
     }
