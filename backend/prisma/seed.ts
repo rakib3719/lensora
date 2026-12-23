@@ -82,7 +82,14 @@ async function seedAdminUser(): Promise<void> {
 async function seedSandboxDemoUsers(): Promise<void> {
   const prisma = getPrismaClient();
 
-  const { adminEmail, adminPassword, ownerEmail, ownerPassword } = config.demo;
+  const {
+    adminEmail,
+    adminPassword,
+    ownerEmail,
+    ownerPassword,
+    creatorEmail,
+    creatorPassword
+  } = config.demo;
 
   if (adminEmail && adminPassword) {
     const normalizedAdmin = adminEmail.trim().toLowerCase();
@@ -155,6 +162,30 @@ async function seedSandboxDemoUsers(): Promise<void> {
       }
     });
     logger.info(`Demo Studio Owner user ensured (${demoOwner.id}).`);
+  }
+
+  if (creatorEmail && creatorPassword) {
+    const normalizedCreator = creatorEmail.trim().toLowerCase();
+    const creatorHash = await bcrypt.hash(creatorPassword, config.jwt.bcryptSaltRounds);
+    const demoCreator = await prisma.user.upsert({
+      where: { email: normalizedCreator },
+      update: {
+        fullName: 'Nadia Rahman',
+        passwordHash: creatorHash,
+        role: 'CREATOR',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date()
+      },
+      create: {
+        fullName: 'Nadia Rahman',
+        email: normalizedCreator,
+        passwordHash: creatorHash,
+        role: 'CREATOR',
+        status: 'ACTIVE',
+        emailVerifiedAt: new Date()
+      }
+    });
+    logger.info(`Demo Creator user ensured (${demoCreator.id}).`);
   }
 }
 

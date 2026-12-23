@@ -175,13 +175,18 @@ export const authService = {
 
   async getDemoAccounts(): Promise<{
     enabled: boolean;
-    accounts: Array<{ role: 'ADMIN' | 'STUDIO_OWNER'; label: string; email: string; password: string }>;
+    accounts: Array<{
+      role: 'ADMIN' | 'STUDIO_OWNER' | 'CREATOR';
+      label: string;
+      email: string;
+      password: string;
+    }>;
   }> {
     const { data } = await apiClient.get<
       ApiResponse<{
         enabled: boolean;
         accounts: Array<{
-          role: 'ADMIN' | 'STUDIO_OWNER';
+          role: 'ADMIN' | 'STUDIO_OWNER' | 'CREATOR';
           label: string;
           email: string;
           password: string;

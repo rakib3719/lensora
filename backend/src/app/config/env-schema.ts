@@ -61,6 +61,8 @@ export const envSchema = z.object({
   DEMO_ADMIN_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(8).optional()),
   DEMO_OWNER_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
   DEMO_OWNER_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(8).optional()),
+  DEMO_CREATOR_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  DEMO_CREATOR_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(8).optional()),
 
   STRIPE_SECRET_KEY: optionalNonEmptyString(),
   STRIPE_WEBHOOK_SECRET: optionalNonEmptyString(),
@@ -146,6 +148,8 @@ export interface AppConfig {
     readonly adminPassword: string | undefined;
     readonly ownerEmail: string | undefined;
     readonly ownerPassword: string | undefined;
+    readonly creatorEmail: string | undefined;
+    readonly creatorPassword: string | undefined;
   };
   readonly stripe: {
     readonly secretKey: string | undefined;
@@ -233,7 +237,9 @@ export const buildConfig = (parsed: ParsedEnv): AppConfig => {
       adminEmail: parsed.DEMO_ADMIN_EMAIL,
       adminPassword: parsed.DEMO_ADMIN_PASSWORD,
       ownerEmail: parsed.DEMO_OWNER_EMAIL,
-      ownerPassword: parsed.DEMO_OWNER_PASSWORD
+      ownerPassword: parsed.DEMO_OWNER_PASSWORD,
+      creatorEmail: parsed.DEMO_CREATOR_EMAIL,
+      creatorPassword: parsed.DEMO_CREATOR_PASSWORD
     },
     stripe: {
       secretKey: parsed.STRIPE_SECRET_KEY,

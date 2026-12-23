@@ -408,7 +408,7 @@ export const getDemoAccounts = catchAsync(async (_req: Request, res: Response) =
   }
 
   const accounts: Array<{
-    role: 'ADMIN' | 'STUDIO_OWNER';
+    role: 'ADMIN' | 'STUDIO_OWNER' | 'CREATOR';
     label: string;
     email: string;
     password: string;
@@ -429,6 +429,15 @@ export const getDemoAccounts = catchAsync(async (_req: Request, res: Response) =
       label: 'Demo Studio Owner',
       email: config.demo.ownerEmail,
       password: config.demo.ownerPassword
+    });
+  }
+
+  if (config.demo.creatorEmail && config.demo.creatorPassword) {
+    accounts.push({
+      role: 'CREATOR',
+      label: 'Demo Creator',
+      email: config.demo.creatorEmail,
+      password: config.demo.creatorPassword
     });
   }
 
