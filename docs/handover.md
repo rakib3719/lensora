@@ -16,16 +16,16 @@ Last updated: 2026-12-23 (Asia/Dhaka)
 - `DashboardAuthGuard` prevents private dashboard rendering until `/auth/refresh` or `/auth/me` resolves.
 - Password change (`POST /api/v1/auth/change-password`) and password reset (`POST /api/v1/auth/forgot-password` + `/reset-password`) revoke all active refresh sessions and emit audit log records.
 
-### Studio Owner & Room Management
+### Studio Owner, Room & Simplified Date Availability
 - Approved `STUDIO_OWNER` accounts manage studios, rooms, R2 cover & gallery photos, facilities, and equipment add-ons under `/api/v1/owner/studios/*`.
 - Ownership is derived exclusively from `req.user.userId` on the backend (`assertOwnedStudio`); client-supplied `ownerId` or approval flags are rejected by strict Zod schemas.
 - Rooms blocked by an Admin (`isBlockedByAdmin = true`) cannot be re-activated or have slots opened by the owner (`403`).
+- Owners block or unblock **entire Dhaka dates** via `PATCH /api/v1/owner/studios/:studioId/rooms/:roomId/slots/date-block`, protecting existing `BOOKED` and active `HELD` reservations while preserving 1-hour customer slots.
 
-### Slot & Availability Management
-- All studio calendar selections operate in `Asia/Dhaka` (`UTC+06:00`) and persist as UTC `TIMESTAMPTZ` half-open `[startTime, endTime)` intervals in `slots`.
-- Past hours on the current Dhaka day are excluded from generation and rejected on manual creation/update.
-- PostgreSQL `EXCLUDE USING gist` constraints (`slots_room_no_overlap_excl`, `bookings_active_room_no_overlap_excl`) backstop application validation against concurrent overlapping inventory.
-- `RoomSlotsModal` distinguishes `Available`, `Booked`, `Temporarily held`, `Blocked`, and `Unavailable` states and supports toggling, adding individual/multiple hourly slots, date-specific maintenance blocking, and deleting eligible unreferenced slots.
+### Public Discovery, 10-Minute Booking Holds, Verified Stripe Checkout & Receipts
+- Public marketplace routes (`/`, `/explore`, `/studios/[slug]`) call `/api/v1/studios*` cleanly with no authentication required; logging in is prompted only when holding slots or toggling favourites.
+- `POST /api/v1/bookings/hold` validates consecutive Asia/Dhaka hours, computes server-side BDT minor-unit totals (`hourlyRate * duration + equipmentTotal`), atomically claims `Slot` rows for 10 minutes inside a PostgreSQL transaction backed by `bookings_active_room_no_overlap_excl`, and returns `409` with `nextAvailable` suggestions on conflicts.
+- `POST /api/v1/payments/checkout` and `POST /api/v1/payments/webhook` verify Stripe signatures (`express.raw` mounted before `express.json()`), deduplicate via `PaymentEvent`, generate pure-Node `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and dispatch branded dark-theme HTML emails (`emailTemplates.ts`).
 
 ## 3. Required Environment Variables
 
@@ -34,17 +34,16 @@ Last updated: 2026-12-23 (Asia/Dhaka)
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (32+ chars)
 - `CLIENT_URL` (`http://localhost:3000`), `APP_BASE_URL` (`http://localhost:5000`), `CORS_ORIGIN`
 - `ADMIN_EMAIL` & `ADMIN_PASSWORD` (used by `npm run db:seed`)
+- `ENABLE_DEMO_LOGIN`, `DEMO_ADMIN_EMAIL`, `DEMO_ADMIN_PASSWORD`, `DEMO_OWNER_EMAIL`, `DEMO_OWNER_PASSWORD` (sandbox Demo Login quick-fill)
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`
 - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_ENDPOINT`, `R2_PUBLIC_BUCKET_NAME`, `R2_PRIVATE_BUCKET_NAME`, `R2_PUBLIC_URL`
-- Future slice: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (required for live Stripe sandbox Checkout & webhooks; returns HTTP 503 if unset)
 
 ### Frontend (`frontend/.env.local`)
 - `NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1`
 
-## 4. Recommended Next Development Task
+## 4. Recommended Next Steps
 
-Implement the **Public Studio Discovery & Creator Booking Hold Slice**:
-1. Add public `GET /api/v1/studios` (search, area, category, date, capacity, price range, allowlisted sort, `APPROVED` + `isActive` + `deletedAt = null` + `APPROVED` active owner gate) and `GET /api/v1/studios/:slug`.
-2. Build `/explore` and `/studios/[slug]` frontend discovery and room-slot selection pages connected to the homepage hero search bar.
-3. Implement transactional 10-minute slot holds (`POST /api/v1/bookings/hold`) with `SELECT ... FOR UPDATE`, server-authoritative BDT minor-unit pricing, `409` next-consecutive-slot suggestions, and Stripe sandbox checkout + webhook fulfillment.
+1. Populate `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `backend/.env` to exercise hosted Stripe test Checkout end-to-end.
+2. Run `cd backend && npm run db:seed` to populate Cloudflare R2 images and the 13 Dhaka studios (14 rooms) under `demo.owner@lensora.studio`.

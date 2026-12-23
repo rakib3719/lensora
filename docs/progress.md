@@ -156,11 +156,27 @@ Last updated: 2026-12-23 (Asia/Dhaka)
 
 ---
 
-## 8. Exact Next Command
+## 8. Provider-Aware Profile Security, Simplified Date Availability, Demo Login, Public Discovery, Booking Engine & Branded Emails (Completed)
 
-Verify both backend and frontend before starting the Public Studio Discovery & Creator Hold/Stripe Checkout slice:
+- **Availability Simplification:**
+  - Replaced confusing granular hour-break toggles in `SlotScheduleBuilder` and `RoomSlotsModal` with clear **full-date blocking/unblocking** (`PATCH /api/v1/owner/studios/:studioId/rooms/:roomId/slots/date-block`), preserving hourly customer booking slots and protecting existing `BOOKED` and active `HELD` hours.
+- **Provider-Aware Profile Security (`/dashboard/profile`):**
+  - Added `hasPassword` and `providers` (`['EMAIL' | 'GOOGLE']`) to `IPublicUser`.
+  - Enforced fresh identity verification (`POST /api/v1/auth/password/verify` -> Google re-auth or single-use 6-digit email OTP) before initial password creation (`POST /api/v1/auth/password/set`), strict current-password checks on `PATCH /api/v1/auth/password/change`, session rotation, and `ConnectedAccountsCard`.
+- **Sandbox Demo Login:**
+  - Added `GET /api/v1/auth/demo-accounts` (automatically disabled in production unless explicitly enabled, isolated from real admin credentials) and `Demo Admin` + `Demo Studio Owner` credential autofill buttons on `/login`.
+- **Idempotent 13-Studio / 14-Room Dhaka Seed & Cloudflare R2 Media:**
+  - Optimized 14 local studio photographs into `backend/prisma/seed-assets/` and added `backend/prisma/demoStudiosSeed.ts` so `npm run db:seed` uploads covers and galleries to Cloudflare R2 before persisting DB records across all 6 studio categories.
+- **Public Discovery, Booking Holds, Verified Stripe Webhooks, Receipts & Branded Emails:**
+  - Added public discovery endpoints (`GET /api/v1/studios`, `/studios/:slug`, `/studios/:slug/rooms/:roomId/availability`, `POST /studios/:studioId/favourite`), transactional 10-minute booking holds (`POST /api/v1/bookings/hold`) with `409` next-consecutive-slot suggestions, cancellation (`POST /api/v1/bookings/:bookingId/cancel`), downloadable `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and raw-body verified Stripe Checkout + webhook fulfillment (`POST /api/v1/payments/checkout`, `POST /api/v1/payments/verify-session`, `POST /api/v1/payments/webhook`).
+  - Built `/explore`, `/studios/[slug]`, `/dashboard/bookings`, updated `/` homepage with public Featured Studios + `/explore` search routing, centered dashboard forms, and redesigned all transactional emails using `backend/src/app/utils/emailTemplates.ts`.
+
+## 9. Exact Next Command
+
+Seed demo accounts and studios cleanly when ready (`backend/.env` R2 + DB required):
 
 ```bash
+cd backend && npm run db:seed
 cd backend && npm run check && npm test && npm run build
 cd frontend && npm run check && npm run build
 ```
