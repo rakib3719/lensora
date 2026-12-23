@@ -180,6 +180,15 @@ export function useVerifyEmail() {
   });
 }
 
+export function useDemoAccounts() {
+  return useQuery({
+    queryKey: [...authQueryKeys.all, 'demo-accounts'] as const,
+    queryFn: () => authService.getDemoAccounts(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
 export function useResendVerificationEmail() {
   return useMutation({
     mutationFn: () => authService.resendVerificationEmail(),

@@ -396,6 +396,53 @@ export const changePassword = catchAsync(async (req: Request, res: Response) => 
   });
 });
 
+export const getDemoAccounts = catchAsync(async (_req: Request, res: Response) => {
+  if (!config.demo.enabled) {
+    sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: 'Demo login is disabled in this environment.',
+      data: { enabled: false, accounts: [] }
+    });
+    return;
+  }
+
+  const accounts: Array<{
+    role: 'ADMIN' | 'STUDIO_OWNER';
+    label: string;
+    email: string;
+    password: string;
+  }> = [];
+
+  if (config.demo.adminEmail && config.demo.adminPassword) {
+    accounts.push({
+      role: 'ADMIN',
+      label: 'Demo Admin',
+      email: config.demo.adminEmail,
+      password: config.demo.adminPassword
+    });
+  }
+
+  if (config.demo.ownerEmail && config.demo.ownerPassword) {
+    accounts.push({
+      role: 'STUDIO_OWNER',
+      label: 'Demo Studio Owner',
+      email: config.demo.ownerEmail,
+      password: config.demo.ownerPassword
+    });
+  }
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Sandbox demo accounts retrieved.',
+    data: {
+      enabled: accounts.length > 0,
+      accounts
+    }
+  });
+});
+
 export const forgotPassword = catchAsync(async (req: Request, res: Response) => {
   const { email } = req.body as ForgotPasswordInput;
   const result = await requestPasswordReset(email);

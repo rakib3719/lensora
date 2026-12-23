@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { GoogleAuthButton } from '@/components/auth/google-auth-button';
-import { useGoogleLogin, useLogin } from '@/hooks/use-auth';
+import { useDemoAccounts, useGoogleLogin, useLogin } from '@/hooks/use-auth';
 
 const loginFormSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address.'),
@@ -43,6 +43,7 @@ function LoginFormContent() {
   const searchParams = useSearchParams();
   const loginMutation = useLogin();
   const { startGoogleLogin } = useGoogleLogin();
+  const { data: demoConfig } = useDemoAccounts();
 
   const [showPassword, setShowPassword] = useState(false);
 
@@ -55,6 +56,7 @@ function LoginFormContent() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginFormSchema),
@@ -236,6 +238,34 @@ function LoginFormContent() {
           disabled={loginMutation.isPending}
           label="Continue with Google"
         />
+
+        {demoConfig?.enabled && demoConfig.accounts.length > 0 && (
+          <div className="pt-3 border-t border-white/10 space-y-2.5">
+            <p className="text-[11px] uppercase tracking-[0.16em] text-[#A1A1AA] text-center">
+              Sandbox Demo Credentials
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {demoConfig.accounts.map((account) => (
+                <button
+                  key={account.role}
+                  type="button"
+                  disabled={loginMutation.isPending}
+                  onClick={() => {
+                    setValue('email', account.email, { shouldValidate: true, shouldDirty: true });
+                    setValue('password', account.password, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    });
+                    toast.info(`${account.label} credentials filled. Click Sign in to continue.`);
+                  }}
+                  className="h-10 rounded-xl border border-[#292929] bg-[#171717] hover:border-[#FF6B2C]/60 hover:text-[#FAFAFA] px-3 text-xs font-medium text-[#D4D1CB] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {account.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Switch to Register */}

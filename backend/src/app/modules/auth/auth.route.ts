@@ -8,6 +8,7 @@ import { verifyCookieRequestOrigin } from '../../utils/authCookies';
 import {
   changePassword,
   forgotPassword,
+  getDemoAccounts,
   getMe,
   getPasswordChallengeStatus,
   googleAuthCallback,
@@ -134,5 +135,6 @@ authRouter.post('/resend-verification', authActionRateLimiter, verifyAuth, resen
 
 authRouter.get('/google', validateRequest(googleStartQuerySchema), googleAuthStart);
 authRouter.get('/google/callback', googleAuthCallback);
+authRouter.get('/demo-accounts', getDemoAccounts);
 
 export default authRouter;

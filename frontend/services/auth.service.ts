@@ -172,4 +172,25 @@ export const authService = {
     }
     return `${API_BASE_URL}/auth/google?${params.toString()}`;
   },
+
+  async getDemoAccounts(): Promise<{
+    enabled: boolean;
+    accounts: Array<{ role: 'ADMIN' | 'STUDIO_OWNER'; label: string; email: string; password: string }>;
+  }> {
+    const { data } = await apiClient.get<
+      ApiResponse<{
+        enabled: boolean;
+        accounts: Array<{
+          role: 'ADMIN' | 'STUDIO_OWNER';
+          label: string;
+          email: string;
+          password: string;
+        }>;
+      }>
+    >('/auth/demo-accounts', {
+      skipAuthRefresh: true,
+      skipErrorToast: true,
+    });
+    return data.data;
+  },
 };
