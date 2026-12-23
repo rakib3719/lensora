@@ -186,7 +186,7 @@ const parseCorsOrigins = (parsed: ParsedEnv): string[] => {
   const raw = parsed.CORS_ORIGIN ?? parsed.CLIENT_URL;
   return raw
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter((origin) => origin.length > 0);
 };
 
