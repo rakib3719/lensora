@@ -8,10 +8,14 @@ import type {
   ForgotPasswordPayload,
   GoogleAuthOptions,
   LoginPayload,
+  PasswordSetupChallengeStatus,
   RegisterPayload,
   ResendVerificationData,
   ResetPasswordPayload,
+  SetPasswordPayload,
   VerifyEmailPayload,
+  VerifyPasswordIdentityPayload,
+  VerifyPasswordIdentityResponse,
 } from '@/types/auth';
 
 const sanitizeRelativeRedirect = (redirect?: string): string => {
@@ -87,8 +91,35 @@ export const authService = {
   },
 
   async changePassword(payload: ChangePasswordPayload): Promise<AuthSessionData> {
+    const { data } = await apiClient.patch<ApiResponse<AuthSessionData>>(
+      '/auth/password/change',
+      payload
+    );
+    setAccessToken(data.data.accessToken);
+    return data.data;
+  },
+
+  async verifyPasswordIdentity(
+    payload: VerifyPasswordIdentityPayload
+  ): Promise<VerifyPasswordIdentityResponse> {
+    const { data } = await apiClient.post<ApiResponse<VerifyPasswordIdentityResponse>>(
+      '/auth/password/verify',
+      payload
+    );
+    return data.data;
+  },
+
+  async getPasswordChallengeStatus(): Promise<PasswordSetupChallengeStatus> {
+    const { data } = await apiClient.get<ApiResponse<PasswordSetupChallengeStatus>>(
+      '/auth/password/challenge',
+      { skipErrorToast: true }
+    );
+    return data.data;
+  },
+
+  async setPassword(payload: SetPasswordPayload): Promise<AuthSessionData> {
     const { data } = await apiClient.post<ApiResponse<AuthSessionData>>(
-      '/auth/change-password',
+      '/auth/password/set',
       payload
     );
     setAccessToken(data.data.accessToken);

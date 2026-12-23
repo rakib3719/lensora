@@ -1,7 +1,12 @@
 import type { CookieOptions, RequestHandler, Response } from 'express';
 
 import config from '../config';
-import { API_PREFIX, AUTH_COOKIES, OAUTH_STATE_TTL_SECONDS } from '../constants';
+import {
+  API_PREFIX,
+  AUTH_COOKIES,
+  OAUTH_STATE_TTL_SECONDS,
+  PASSWORD_SETUP_CHALLENGE_TTL_MS
+} from '../constants';
 import AppError from '../errors/AppError';
 
 const isProduction = (): boolean => config.app.nodeEnv === 'production';
@@ -106,6 +111,8 @@ export const clearAuthCookies = (res: Response): void => {
 export interface OAuthContextCookie {
   nonce: string;
   codeVerifier: string;
+  intent?: 'login' | 'verify_set_password';
+  expectedUserId?: string;
 }
 
 export const setOAuthContextCookie = (res: Response, context: OAuthContextCookie): void => {
@@ -122,5 +129,22 @@ export const clearOAuthContextCookie = (res: Response): void => {
     ...baseCookieOptions(),
     httpOnly: true,
     path: `${API_PREFIX}/auth/google`
+  });
+};
+
+export const setPasswordSetupCookie = (res: Response, token: string): void => {
+  res.cookie(AUTH_COOKIES.PASSWORD_SETUP, token, {
+    ...baseCookieOptions(),
+    httpOnly: true,
+    path: `${API_PREFIX}/auth/password`,
+    maxAge: PASSWORD_SETUP_CHALLENGE_TTL_MS
+  });
+};
+
+export const clearPasswordSetupCookie = (res: Response): void => {
+  res.clearCookie(AUTH_COOKIES.PASSWORD_SETUP, {
+    ...baseCookieOptions(),
+    httpOnly: true,
+    path: `${API_PREFIX}/auth/password`
   });
 };

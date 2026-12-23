@@ -33,6 +33,7 @@ export const buildGoogleAuthorizationUrl = (params: {
   callbackUrl: string;
   state: string;
   codeChallenge: string;
+  loginHint?: string;
 }): string => {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.searchParams.set('client_id', params.clientId);
@@ -43,6 +44,9 @@ export const buildGoogleAuthorizationUrl = (params: {
   url.searchParams.set('code_challenge', params.codeChallenge);
   url.searchParams.set('code_challenge_method', 'S256');
   url.searchParams.set('prompt', 'select_account');
+  if (params.loginHint) {
+    url.searchParams.set('login_hint', params.loginHint);
+  }
   return url.toString();
 };
 

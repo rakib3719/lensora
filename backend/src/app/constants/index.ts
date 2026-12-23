@@ -10,12 +10,15 @@ export const JWT_AUDIENCE = 'lensora-client';
 export const AUTH_COOKIES = {
   REFRESH_TOKEN: 'lensora_refresh_token',
   SESSION_FLAG: 'lensora_logged_in',
-  OAUTH_CONTEXT: 'lensora_oauth_ctx'
+  OAUTH_CONTEXT: 'lensora_oauth_ctx',
+  PASSWORD_SETUP: 'lensora_pwd_setup'
 } as const;
 
 export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const PASSWORD_RESET_TTL_SECONDS = 30 * 60; // 30 minutes
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60; // 10 minutes
+export const PASSWORD_SETUP_CHALLENGE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export const PASSWORD_SETUP_CHALLENGE_TTL_SECONDS = 10 * 60; // 10 minutes
 export const PUBLIC_SIGNUP_ROLES = ['CREATOR', 'STUDIO_OWNER'] as const;
 
 export interface StudioFacilitySeed {

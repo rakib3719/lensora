@@ -2,6 +2,7 @@ export type UserRole = 'CREATOR' | 'STUDIO_OWNER' | 'ADMIN';
 export type PublicSignupRole = 'CREATOR' | 'STUDIO_OWNER';
 export type UserStatus = 'ACTIVE' | 'BLOCKED';
 export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type AuthProvider = 'EMAIL' | 'GOOGLE';
 
 export interface IAuthUser {
   userId: string;
@@ -28,6 +29,8 @@ export interface IPublicUser {
   phone: string | null;
   role: UserRole;
   status: UserStatus;
+  hasPassword: boolean;
+  providers: AuthProvider[];
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   createdAt: Date;

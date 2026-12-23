@@ -13,7 +13,9 @@ import type {
   LoginPayload,
   RegisterPayload,
   ResetPasswordPayload,
+  SetPasswordPayload,
   VerifyEmailPayload,
+  VerifyPasswordIdentityPayload,
 } from '@/types/auth';
 
 export const authQueryKeys = {
@@ -122,6 +124,35 @@ export function useChangePassword() {
     mutationFn: (payload: ChangePasswordPayload) => authService.changePassword(payload),
     onSuccess: (session) => {
       queryClient.setQueryData(authQueryKeys.me(), session.user);
+    },
+  });
+}
+
+export function useVerifyPasswordIdentity() {
+  return useMutation({
+    mutationFn: (payload: VerifyPasswordIdentityPayload) =>
+      authService.verifyPasswordIdentity(payload),
+  });
+}
+
+export function usePasswordChallengeStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: [...authQueryKeys.me(), 'password-challenge'] as const,
+    queryFn: () => authService.getPasswordChallengeStatus(),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export function useSetPassword() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: SetPasswordPayload) => authService.setPassword(payload),
+    onSuccess: (session) => {
+      queryClient.setQueryData(authQueryKeys.me(), session.user);
+      queryClient.removeQueries({ queryKey: [...authQueryKeys.me(), 'password-challenge'] });
     },
   });
 }

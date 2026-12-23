@@ -2,6 +2,7 @@ export type UserRole = 'CREATOR' | 'STUDIO_OWNER' | 'ADMIN';
 export type PublicSignupRole = 'CREATOR' | 'STUDIO_OWNER';
 export type UserStatus = 'ACTIVE' | 'BLOCKED';
 export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type AuthProvider = 'EMAIL' | 'GOOGLE';
 
 export interface ApiResponse<T, TMeta = Record<string, unknown>> {
   success: boolean;
@@ -38,6 +39,8 @@ export interface AuthUser {
   phone: string | null;
   role: UserRole;
   status: UserStatus;
+  hasPassword: boolean;
+  providers: AuthProvider[];
   isEmailVerified: boolean;
   emailVerifiedAt: string | null;
   createdAt: string;
@@ -72,8 +75,30 @@ export interface VerifyEmailPayload {
 }
 
 export interface ChangePasswordPayload {
-  currentPassword?: string;
+  currentPassword: string;
   newPassword: string;
+  confirmPassword?: string;
+}
+
+export type VerifyPasswordIdentityPayload =
+  | { method: 'GOOGLE' }
+  | { method: 'EMAIL_REQUEST' }
+  | { method: 'EMAIL_VERIFY'; code: string };
+
+export type VerifyPasswordIdentityResponse =
+  | { method: 'GOOGLE'; authorizationUrl: string }
+  | { method: 'EMAIL_REQUEST'; sent: true; expiresInSeconds: number }
+  | { method: 'EMAIL_VERIFY'; verified: true; verificationToken: string; expiresAt: string };
+
+export interface PasswordSetupChallengeStatus {
+  verified: boolean;
+  expiresAt: string | null;
+}
+
+export interface SetPasswordPayload {
+  newPassword: string;
+  confirmPassword: string;
+  verificationToken?: string;
 }
 
 export interface ForgotPasswordPayload {

@@ -4,9 +4,14 @@ import bcrypt from 'bcryptjs';
 
 import { getPrismaClient } from '../../../lib/prisma';
 import config, { requireGoogleConfig, requireJwtConfig } from '../../config';
-import { EMAIL_VERIFICATION_TTL_MS } from '../../constants';
+import {
+  EMAIL_VERIFICATION_TTL_MS,
+  PASSWORD_SETUP_CHALLENGE_TTL_MS,
+  PASSWORD_SETUP_CHALLENGE_TTL_SECONDS
+} from '../../constants';
 import AppError from '../../errors/AppError';
 import type {
+  AuthProvider,
   IOwnerProfileSummary,
   IPublicUser,
   PublicSignupRole,
@@ -16,9 +21,12 @@ import type {
 import type { OAuthContextCookie } from '../../utils/authCookies';
 import {
   type EmailDeliveryResult,
+  isEmailConfigured,
   sendGoogleWelcomeEmail,
   sendPasswordChangedNotificationEmail,
   sendPasswordResetEmail,
+  sendPasswordSetConfirmationEmail,
+  sendPasswordSetupVerificationEmail,
   sendRegistrationVerificationEmail
 } from '../../utils/email';
 import {
@@ -30,9 +38,11 @@ import {
   signAccessToken,
   signOAuthState,
   signPasswordResetToken,
+  signPasswordSetupToken,
   signRefreshToken,
   verifyOAuthState,
   verifyPasswordResetToken,
+  verifyPasswordSetupToken,
   verifyRefreshToken
 } from '../../utils/jwt';
 import { logger } from '../../utils/logger';
@@ -40,7 +50,9 @@ import type {
   ChangePasswordInput,
   LoginInput,
   RegisterInput,
-  ResetPasswordInput
+  ResetPasswordInput,
+  SetPasswordInput,
+  VerifyPasswordIdentityInput
 } from './auth.validation';
 import { googleOAuthProvider } from './google-oauth.provider';
 
@@ -58,7 +70,7 @@ export interface AuthSessionResult {
   verificationEmail?: EmailDeliveryResult;
 }
 
-type UserRecordWithProfile = {
+export type UserRecordWithProfile = {
   id: string;
   fullName: string;
   email: string;
@@ -71,9 +83,10 @@ type UserRecordWithProfile = {
   createdAt: Date;
   updatedAt: Date;
   ownerProfile: IOwnerProfileSummary | null;
+  authAccounts?: Array<{ provider: string }>;
 };
 
-const USER_PUBLIC_SELECT = {
+export const USER_PUBLIC_SELECT = {
   id: true,
   fullName: true,
   email: true,
@@ -94,25 +107,45 @@ const USER_PUBLIC_SELECT = {
       rejectionReason: true,
       verifiedAt: true
     }
+  },
+  authAccounts: {
+    select: {
+      provider: true
+    }
   }
 } as const;
 
 const DEFAULT_REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const toPublicUser = (user: UserRecordWithProfile): IPublicUser => ({
-  id: user.id,
-  fullName: user.fullName,
-  email: user.email,
-  avatarUrl: user.avatarUrl,
-  phone: user.phone,
-  role: user.role,
-  status: user.status,
-  isEmailVerified: Boolean(user.emailVerifiedAt),
-  emailVerifiedAt: user.emailVerifiedAt,
-  createdAt: user.createdAt,
-  updatedAt: user.updatedAt,
-  ownerProfile: user.ownerProfile
-});
+export const toPublicUser = (user: UserRecordWithProfile): IPublicUser => {
+  const hasPassword = Boolean(user.passwordHash);
+  const providersSet = new Set<AuthProvider>();
+  for (const account of user.authAccounts ?? []) {
+    if (account.provider === 'GOOGLE') {
+      providersSet.add('GOOGLE');
+    }
+  }
+  if (hasPassword) {
+    providersSet.add('EMAIL');
+  }
+
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    avatarUrl: user.avatarUrl,
+    phone: user.phone,
+    role: user.role,
+    status: user.status,
+    hasPassword,
+    providers: Array.from(providersSet),
+    isEmailVerified: Boolean(user.emailVerifiedAt),
+    emailVerifiedAt: user.emailVerifiedAt,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+    ownerProfile: user.ownerProfile
+  };
+};
 
 export const sanitizeRedirectPath = (redirect: string | undefined): string => {
   if (!redirect) {
@@ -608,17 +641,27 @@ export const startGoogleOAuth = (params: {
   };
 };
 
+export type GoogleCallbackResult =
+  | {
+      intent: 'login';
+      refreshToken: string;
+      refreshMaxAgeMs: number;
+      redirect: string;
+      user: IPublicUser;
+    }
+  | {
+      intent: 'verify_set_password';
+      passwordSetupToken: string;
+      redirect: string;
+      user: IPublicUser;
+    };
+
 export const handleGoogleOAuthCallback = async (params: {
   code?: string;
   state?: string;
   rawOAuthContextCookie?: string;
   meta: SessionMeta;
-}): Promise<{
-  refreshToken: string;
-  refreshMaxAgeMs: number;
-  redirect: string;
-  user: IPublicUser;
-}> => {
+}): Promise<GoogleCallbackResult> => {
   let googleCfg: ReturnType<typeof requireGoogleConfig>;
   try {
     googleCfg = requireGoogleConfig();
@@ -648,6 +691,18 @@ export const handleGoogleOAuthCallback = async (params: {
     throw new AppError(400, 'Google OAuth state verification failed.');
   }
 
+  const isVerifySetPasswordFlow = verifiedState.intent === 'verify_set_password';
+  if (isVerifySetPasswordFlow) {
+    if (
+      parsedContext.intent !== 'verify_set_password' ||
+      !verifiedState.expectedUserId ||
+      !parsedContext.expectedUserId ||
+      !safeStringEqual(verifiedState.expectedUserId, parsedContext.expectedUserId)
+    ) {
+      throw new AppError(403, 'Google re-authentication context did not match current session.');
+    }
+  }
+
   // Server-to-server code exchange and Google ID token verification:
   // never trust client-supplied email or role as proof of identity.
   const identity = await googleOAuthProvider.exchangeGoogleCodeAndVerifyIdentity({
@@ -673,6 +728,59 @@ export const handleGoogleOAuthCallback = async (params: {
       }
     }
   });
+
+  if (isVerifySetPasswordFlow) {
+    const targetUser = existingAccount?.user as UserRecordWithProfile | undefined;
+    if (!targetUser || existingAccount?.userId !== verifiedState.expectedUserId) {
+      throw new AppError(
+        403,
+        'Re-authenticated Google account does not match your signed-in account.'
+      );
+    }
+
+    if (targetUser.status === 'BLOCKED') {
+      throw new AppError(403, 'Your account has been blocked. Access denied.');
+    }
+
+    if (targetUser.passwordHash) {
+      throw new AppError(409, 'A password is already configured on this account.');
+    }
+
+    const jti = generateOpaqueToken(16);
+    const grantHash = hashToken(`pwd_grant:${jti}`);
+    const expiresAt = new Date(Date.now() + PASSWORD_SETUP_CHALLENGE_TTL_MS);
+
+    await prisma.$transaction([
+      prisma.emailVerificationToken.create({
+        data: {
+          userId: targetUser.id,
+          tokenHash: grantHash,
+          expiresAt
+        }
+      }),
+      prisma.auditLog.create({
+        data: {
+          actorId: targetUser.id,
+          action: 'USER_PASSWORD_IDENTITY_VERIFIED',
+          resourceType: 'User',
+          resourceId: targetUser.id,
+          metadata: { method: 'GOOGLE' }
+        }
+      })
+    ]);
+
+    const passwordSetupToken = signPasswordSetupToken(
+      { sub: targetUser.id, jti },
+      jwtCfg.JWT_ACCESS_SECRET
+    );
+
+    return {
+      intent: 'verify_set_password',
+      passwordSetupToken,
+      redirect: sanitizeRedirectPath(verifiedState.redirect),
+      user: toPublicUser(targetUser)
+    };
+  }
 
   let resolvedUser: UserRecordWithProfile;
 
@@ -758,10 +866,360 @@ export const handleGoogleOAuthCallback = async (params: {
   const session = await issueSessionTokens(resolvedUser, params.meta);
 
   return {
+    intent: 'login',
     refreshToken: session.refreshToken,
     refreshMaxAgeMs: session.refreshMaxAgeMs,
     redirect: sanitizeRedirectPath(verifiedState.redirect),
     user: toPublicUser(resolvedUser)
+  };
+};
+
+export type VerifyPasswordIdentityResult =
+  | {
+      method: 'GOOGLE';
+      authorizationUrl: string;
+      oauthContext: OAuthContextCookie;
+    }
+  | {
+      method: 'EMAIL_REQUEST';
+      sent: true;
+      expiresInSeconds: number;
+    }
+  | {
+      method: 'EMAIL_VERIFY';
+      verified: true;
+      verificationToken: string;
+      expiresAt: string;
+    };
+
+export const verifyPasswordSetupIdentity = async (
+  userId: string,
+  input: VerifyPasswordIdentityInput
+): Promise<VerifyPasswordIdentityResult> => {
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+
+  const user = (await prisma.user.findUnique({
+    where: { id: userId },
+    select: USER_PUBLIC_SELECT
+  })) as UserRecordWithProfile | null;
+
+  if (!user) {
+    throw new AppError(404, 'User account not found.');
+  }
+
+  if (user.status === 'BLOCKED') {
+    throw new AppError(403, 'Your account has been blocked. Access denied.');
+  }
+
+  if (user.passwordHash) {
+    throw new AppError(
+      409,
+      'A password is already configured on this account. Use Change Password instead.'
+    );
+  }
+
+  if (input.method === 'GOOGLE') {
+    const hasGoogle = (user.authAccounts ?? []).some((account) => account.provider === 'GOOGLE');
+    if (!hasGoogle) {
+      throw new AppError(400, 'Google sign-in is not connected to this account.');
+    }
+
+    let googleCfg: ReturnType<typeof requireGoogleConfig>;
+    try {
+      googleCfg = requireGoogleConfig();
+    } catch {
+      throw new AppError(503, 'Google re-authentication is not configured.');
+    }
+
+    const nonce = generateOpaqueToken(16);
+    const { codeVerifier, codeChallenge } = createPkcePair();
+    const role: PublicSignupRole = user.role === 'STUDIO_OWNER' ? 'STUDIO_OWNER' : 'CREATOR';
+
+    const state = signOAuthState(
+      {
+        nonce,
+        role,
+        redirect: '/dashboard/profile?tab=security',
+        intent: 'verify_set_password',
+        expectedUserId: user.id
+      },
+      jwtCfg.JWT_ACCESS_SECRET
+    );
+
+    const authorizationUrl = googleOAuthProvider.buildGoogleAuthorizationUrl({
+      clientId: googleCfg.GOOGLE_CLIENT_ID,
+      callbackUrl: googleCfg.callbackUrl,
+      state,
+      codeChallenge,
+      loginHint: user.email
+    });
+
+    return {
+      method: 'GOOGLE',
+      authorizationUrl,
+      oauthContext: {
+        nonce,
+        codeVerifier,
+        intent: 'verify_set_password',
+        expectedUserId: user.id
+      }
+    };
+  }
+
+  if (input.method === 'EMAIL_REQUEST') {
+    if (!isEmailConfigured()) {
+      throw new AppError(
+        503,
+        'Email verification service is not configured. Please use Google re-authentication.'
+      );
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashToken(`pwd_otp:${user.id}:${code}`);
+    const expiresAt = new Date(Date.now() + PASSWORD_SETUP_CHALLENGE_TTL_MS);
+
+    await prisma.emailVerificationToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: otpHash,
+        expiresAt
+      }
+    });
+
+    const delivery = await sendPasswordSetupVerificationEmail({
+      to: user.email,
+      fullName: user.fullName,
+      code
+    });
+
+    if (!delivery.sent) {
+      throw new AppError(
+        503,
+        'Unable to send verification code right now. Please try Google re-authentication.'
+      );
+    }
+
+    return {
+      method: 'EMAIL_REQUEST',
+      sent: true,
+      expiresInSeconds: PASSWORD_SETUP_CHALLENGE_TTL_SECONDS
+    };
+  }
+
+  const now = new Date();
+  const otpHash = hashToken(`pwd_otp:${user.id}:${input.code}`);
+  const consumed = await prisma.emailVerificationToken.updateMany({
+    where: {
+      userId: user.id,
+      tokenHash: otpHash,
+      usedAt: null,
+      expiresAt: { gt: now }
+    },
+    data: {
+      usedAt: now
+    }
+  });
+
+  if (consumed.count !== 1) {
+    throw new AppError(400, 'Invalid or expired verification code.');
+  }
+
+  const jti = generateOpaqueToken(16);
+  const grantHash = hashToken(`pwd_grant:${jti}`);
+  const expiresAt = new Date(Date.now() + PASSWORD_SETUP_CHALLENGE_TTL_MS);
+
+  await prisma.$transaction([
+    prisma.emailVerificationToken.create({
+      data: {
+        userId: user.id,
+        tokenHash: grantHash,
+        expiresAt
+      }
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'USER_PASSWORD_IDENTITY_VERIFIED',
+        resourceType: 'User',
+        resourceId: user.id,
+        metadata: { method: 'EMAIL_OTP' }
+      }
+    })
+  ]);
+
+  const verificationToken = signPasswordSetupToken({ sub: user.id, jti }, jwtCfg.JWT_ACCESS_SECRET);
+
+  return {
+    method: 'EMAIL_VERIFY',
+    verified: true,
+    verificationToken,
+    expiresAt: expiresAt.toISOString()
+  };
+};
+
+export const getPasswordSetupChallengeStatus = async (
+  userId: string,
+  rawToken?: string
+): Promise<{ verified: boolean; expiresAt: string | null }> => {
+  if (!rawToken) {
+    return { verified: false, expiresAt: null };
+  }
+
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+
+  let decoded;
+  try {
+    decoded = verifyPasswordSetupToken(rawToken, jwtCfg.JWT_ACCESS_SECRET);
+  } catch {
+    return { verified: false, expiresAt: null };
+  }
+
+  if (decoded.sub !== userId) {
+    return { verified: false, expiresAt: null };
+  }
+
+  const record = await prisma.emailVerificationToken.findUnique({
+    where: {
+      tokenHash: hashToken(`pwd_grant:${decoded.jti}`)
+    },
+    select: {
+      userId: true,
+      usedAt: true,
+      expiresAt: true
+    }
+  });
+
+  if (
+    !record ||
+    record.userId !== userId ||
+    record.usedAt !== null ||
+    record.expiresAt <= new Date()
+  ) {
+    return { verified: false, expiresAt: null };
+  }
+
+  return {
+    verified: true,
+    expiresAt: record.expiresAt.toISOString()
+  };
+};
+
+export const setUserInitialPassword = async (
+  userId: string,
+  input: SetPasswordInput,
+  challengeToken: string | undefined,
+  meta: SessionMeta
+): Promise<AuthSessionResult> => {
+  if (!challengeToken) {
+    throw new AppError(403, 'Fresh identity verification is required before setting a password.');
+  }
+
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+  const decoded = verifyPasswordSetupToken(challengeToken, jwtCfg.JWT_ACCESS_SECRET);
+
+  if (decoded.sub !== userId) {
+    throw new AppError(403, 'Identity verification challenge does not match this account.');
+  }
+
+  const user = (await prisma.user.findUnique({
+    where: { id: userId },
+    select: USER_PUBLIC_SELECT
+  })) as UserRecordWithProfile | null;
+
+  if (!user) {
+    throw new AppError(404, 'User account not found.');
+  }
+
+  if (user.status === 'BLOCKED') {
+    throw new AppError(403, 'Your account has been blocked. Access denied.');
+  }
+
+  if (user.passwordHash) {
+    throw new AppError(
+      409,
+      'A password is already configured on this account. Use Change Password instead.'
+    );
+  }
+
+  const nextPasswordHash = await bcrypt.hash(input.newPassword, jwtCfg.bcryptSaltRounds);
+  const now = new Date();
+  const grantHash = hashToken(`pwd_grant:${decoded.jti}`);
+
+  const updatedUser = (await prisma.$transaction(async (tx) => {
+    const claimed = await tx.emailVerificationToken.updateMany({
+      where: {
+        userId: user.id,
+        tokenHash: grantHash,
+        usedAt: null,
+        expiresAt: { gt: now }
+      },
+      data: {
+        usedAt: now
+      }
+    });
+
+    if (claimed.count !== 1) {
+      throw new AppError(
+        403,
+        'Identity verification challenge is invalid, expired, or has already been used.'
+      );
+    }
+
+    const updatedCount = await tx.user.updateMany({
+      where: {
+        id: user.id,
+        passwordHash: null
+      },
+      data: {
+        passwordHash: nextPasswordHash
+      }
+    });
+
+    if (updatedCount.count !== 1) {
+      throw new AppError(409, 'A password is already configured on this account.');
+    }
+
+    await tx.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: now }
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'USER_PASSWORD_SET',
+        resourceType: 'User',
+        resourceId: user.id,
+        metadata: { sessionsRevoked: true }
+      }
+    });
+
+    return tx.user.findUnique({
+      where: { id: user.id },
+      select: USER_PUBLIC_SELECT
+    });
+  })) as UserRecordWithProfile | null;
+
+  if (!updatedUser) {
+    throw new AppError(404, 'User account not found.');
+  }
+
+  const session = await issueSessionTokens(updatedUser, meta);
+
+  void sendPasswordSetConfirmationEmail({
+    to: updatedUser.email,
+    fullName: updatedUser.fullName
+  }).catch(() => undefined);
+
+  return {
+    accessToken: session.accessToken,
+    accessExpiresIn: session.accessExpiresIn,
+    refreshToken: session.refreshToken,
+    refreshMaxAgeMs: session.refreshMaxAgeMs,
+    user: toPublicUser(updatedUser)
   };
 };
 
@@ -786,20 +1244,25 @@ export const changeUserPassword = async (
     throw new AppError(403, 'Your account has been blocked. Access denied.');
   }
 
-  if (user.passwordHash) {
-    if (!input.currentPassword) {
-      throw new AppError(400, 'Current password is required.');
-    }
+  if (!user.passwordHash) {
+    throw new AppError(
+      400,
+      'No password is configured for this account yet. Verify your identity and use Set Password instead.'
+    );
+  }
 
-    const isCurrentValid = await bcrypt.compare(input.currentPassword, user.passwordHash);
-    if (!isCurrentValid) {
-      throw new AppError(401, 'Current password is incorrect.');
-    }
+  if (!input.currentPassword) {
+    throw new AppError(400, 'Current password is required.');
+  }
 
-    const isSamePassword = await bcrypt.compare(input.newPassword, user.passwordHash);
-    if (isSamePassword) {
-      throw new AppError(400, 'New password must be different from your current password.');
-    }
+  const isCurrentValid = await bcrypt.compare(input.currentPassword, user.passwordHash);
+  if (!isCurrentValid) {
+    throw new AppError(401, 'Current password is incorrect.');
+  }
+
+  const isSamePassword = await bcrypt.compare(input.newPassword, user.passwordHash);
+  if (isSamePassword) {
+    throw new AppError(400, 'New password must be different from your current password.');
   }
 
   const nextPasswordHash = await bcrypt.hash(input.newPassword, jwtCfg.bcryptSaltRounds);

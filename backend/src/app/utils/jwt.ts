@@ -6,7 +6,8 @@ import {
   JWT_AUDIENCE,
   JWT_ISSUER,
   OAUTH_STATE_TTL_SECONDS,
-  PASSWORD_RESET_TTL_SECONDS
+  PASSWORD_RESET_TTL_SECONDS,
+  PASSWORD_SETUP_CHALLENGE_TTL_SECONDS
 } from '../constants';
 import AppError from '../errors/AppError';
 import type { PublicSignupRole, UserRole } from '../interfaces/auth.interface';
@@ -29,6 +30,8 @@ export interface GoogleOAuthStatePayload {
   nonce: string;
   role: PublicSignupRole;
   redirect: string;
+  intent?: 'login' | 'verify_set_password';
+  expectedUserId?: string;
   type: 'google_oauth_state';
 }
 
@@ -36,6 +39,13 @@ export interface PasswordResetTokenPayload {
   sub: string;
   fp: string;
   type: 'password_reset';
+}
+
+export interface PasswordSetupTokenPayload {
+  sub: string;
+  jti: string;
+  action: 'SET_PASSWORD';
+  type: 'password_setup_challenge';
 }
 
 const DURATION_PATTERN = /^(\d+)\s*(ms|s|m|h|d)$/i;
@@ -207,6 +217,9 @@ export const verifyOAuthState = (token: string, secret: string): GoogleOAuthStat
       nonce: decoded.nonce,
       role: decoded.role,
       redirect: decoded.redirect,
+      intent: decoded.intent === 'verify_set_password' ? 'verify_set_password' : 'login',
+      expectedUserId:
+        typeof decoded.expectedUserId === 'string' ? decoded.expectedUserId : undefined,
       type: 'google_oauth_state'
     };
   } catch (error: unknown) {
@@ -270,5 +283,66 @@ export const verifyPasswordResetToken = (
       throw new AppError(400, 'Password reset link has expired. Please request a new one.');
     }
     throw new AppError(400, 'Invalid or tampered password reset link.');
+  }
+};
+
+export const signPasswordSetupToken = (
+  payload: Omit<PasswordSetupTokenPayload, 'action' | 'type'>,
+  secret: string
+): string => {
+  return jwt.sign(
+    {
+      ...payload,
+      action: 'SET_PASSWORD',
+      type: 'password_setup_challenge'
+    },
+    secret,
+    {
+      expiresIn: PASSWORD_SETUP_CHALLENGE_TTL_SECONDS,
+      algorithm: 'HS256',
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }
+  );
+};
+
+export const verifyPasswordSetupToken = (
+  token: string,
+  secret: string
+): PasswordSetupTokenPayload => {
+  try {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ['HS256'],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE
+    }) as Partial<PasswordSetupTokenPayload & jwt.JwtPayload>;
+
+    if (
+      !decoded ||
+      decoded.type !== 'password_setup_challenge' ||
+      decoded.action !== 'SET_PASSWORD' ||
+      typeof decoded.sub !== 'string' ||
+      typeof decoded.jti !== 'string'
+    ) {
+      throw new AppError(403, 'Invalid identity verification challenge.');
+    }
+
+    return {
+      sub: decoded.sub,
+      jti: decoded.jti,
+      action: 'SET_PASSWORD',
+      type: 'password_setup_challenge'
+    };
+  } catch (error: unknown) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    if (error instanceof jwt.TokenExpiredError) {
+      throw new AppError(
+        403,
+        'Your identity verification challenge has expired. Please verify your identity again.'
+      );
+    }
+    throw new AppError(403, 'Invalid or expired identity verification challenge.');
   }
 };

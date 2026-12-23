@@ -6,9 +6,6 @@ import {
   Building2,
   Camera,
   Check,
-  Eye,
-  EyeOff,
-  KeyRound,
   Loader2,
   LogOut,
   Mail,
@@ -20,15 +17,16 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import React, { useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { ConnectedAccountsCard } from '@/components/profile/connected-accounts-card';
+import { PasswordSecurityCard } from '@/components/profile/password-security-card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
-  useChangePassword,
   useCurrentUser,
   useLogoutAll,
   useResendVerificationEmail,
@@ -57,61 +55,29 @@ const profileFormSchema = z.object({
 type ProfileFormValues = z.infer<typeof profileFormSchema>;
 type ProfileTab = 'general' | 'security';
 
-const passwordChangeSchema = z
-  .object({
-    currentPassword: z.string().optional(),
-    newPassword: z
-      .string()
-      .min(8, 'Password must be at least 8 characters.')
-      .max(128, 'Password must be at most 128 characters.')
-      .regex(/[A-Z]/, 'Include at least one uppercase letter.')
-      .regex(/[a-z]/, 'Include at least one lowercase letter.')
-      .regex(/[0-9]/, 'Include at least one number.'),
-    confirmPassword: z.string().min(1, 'Please confirm your new password.'),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Passwords do not match.',
-    path: ['confirmPassword'],
-  });
-
-type PasswordChangeValues = z.infer<typeof passwordChangeSchema>;
-
-export default function ProfilePage() {
+function ProfilePageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { data: user, isLoading } = useCurrentUser();
   const updateProfileMutation = useUpdateMyProfile();
   const uploadAvatarMutation = useUploadAvatar();
   const deleteAvatarMutation = useDeleteAvatar();
   const resendVerificationMutation = useResendVerificationEmail();
   const logoutAllMutation = useLogoutAll();
-  const changePasswordMutation = useChangePassword();
 
-  const [activeTab, setActiveTab] = useState<ProfileTab>('general');
-  const [showCurrentPw, setShowCurrentPw] = useState(false);
-  const [showNewPw, setShowNewPw] = useState(false);
+  const urlWantsSecurity =
+    searchParams.get('tab') === 'security' ||
+    searchParams.get('verified') === 'google' ||
+    Boolean(searchParams.get('error'));
+  const googleVerifiedHint = searchParams.get('verified') === 'google';
+  const googleVerifyError = searchParams.get('error');
+
+  const [manualTab, setManualTab] = useState<ProfileTab | null>(null);
+  const activeTab: ProfileTab = manualTab ?? (urlWantsSecurity ? 'security' : 'general');
+  const setActiveTab = setManualTab;
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const passwordForm = useForm<PasswordChangeValues>({
-    resolver: zodResolver(passwordChangeSchema),
-    defaultValues: {
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    },
-  });
-
-  const handlePasswordSubmit = async (values: PasswordChangeValues) => {
-    try {
-      await changePasswordMutation.mutateAsync({
-        ...(values.currentPassword ? { currentPassword: values.currentPassword } : {}),
-        newPassword: values.newPassword,
-      });
-      passwordForm.reset();
-      toast.success('Password updated. All other sessions have been signed out.');
-    } catch {
-      // Handled by Axios interceptor
-    }
-  };
+  const passwordSectionRef = useRef<HTMLElement | null>(null);
 
   const {
     register,
@@ -544,131 +510,37 @@ export default function ProfilePage() {
         </div>
       ) : (
         <div className="space-y-5">
-          {/* Change Password Card */}
-          <div className="rounded-3xl border border-white/10 bg-[#171717] p-6 sm:p-7 space-y-5">
-            <div className="flex items-start gap-3.5">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#FF6B2C]/15 border border-[#FF6B2C]/30 text-[#FF6B2C] shrink-0">
-                <KeyRound className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-[#FAFAFA]">Update Password</h2>
-                <p className="text-xs text-[#A3A3A3] mt-1 max-w-xl leading-relaxed">
-                  Updating your password immediately revokes all other active sessions across
-                  browsers and devices while keeping this session signed in.
-                </p>
-              </div>
-            </div>
+          {/* Connected Accounts Card */}
+          <ConnectedAccountsCard
+            user={user}
+            onPasswordAction={() => {
+              setActiveTab('security');
+              passwordSectionRef.current?.scrollIntoView?.({
+                behavior: 'smooth',
+                block: 'center',
+              });
+            }}
+          />
 
-            <form
-              onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)}
-              noValidate
-              className="grid sm:grid-cols-3 gap-4"
-            >
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="sec-current-pw"
-                  className="block text-xs font-medium text-[#D4D4D4]"
-                >
-                  Current password{' '}
-                  <span className="text-[#737373]">(if set)</span>
-                </label>
-                <div className="relative">
-                  <input
-                    id="sec-current-pw"
-                    type={showCurrentPw ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    placeholder="Current password"
-                    {...passwordForm.register('currentPassword')}
-                    className="w-full h-10 rounded-xl bg-[#0D0D0D] border border-[#292929] pl-3.5 pr-10 text-sm text-[#FAFAFA] focus:outline-none focus:border-[#FF6B2C]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPw((p) => !p)}
-                    aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#FAFAFA] p-1 cursor-pointer"
-                  >
-                    {showCurrentPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="sec-new-pw" className="block text-xs font-medium text-[#D4D4D4]">
-                  New password
-                </label>
-                <div className="relative">
-                  <input
-                    id="sec-new-pw"
-                    type={showNewPw ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    placeholder="8+ chars, A-z, 0-9"
-                    {...passwordForm.register('newPassword')}
-                    className="w-full h-10 rounded-xl bg-[#0D0D0D] border border-[#292929] pl-3.5 pr-10 text-sm text-[#FAFAFA] focus:outline-none focus:border-[#FF6B2C]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPw((p) => !p)}
-                    aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#737373] hover:text-[#FAFAFA] p-1 cursor-pointer"
-                  >
-                    {showNewPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-                {passwordForm.formState.errors.newPassword && (
-                  <p className="text-xs text-rose-400">
-                    {passwordForm.formState.errors.newPassword.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="sec-confirm-pw"
-                  className="block text-xs font-medium text-[#D4D4D4]"
-                >
-                  Confirm new password
-                </label>
-                <input
-                  id="sec-confirm-pw"
-                  type={showNewPw ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  placeholder="Re-enter password"
-                  {...passwordForm.register('confirmPassword')}
-                  className="w-full h-10 rounded-xl bg-[#0D0D0D] border border-[#292929] px-3.5 text-sm text-[#FAFAFA] focus:outline-none focus:border-[#FF6B2C]"
-                />
-                {passwordForm.formState.errors.confirmPassword && (
-                  <p className="text-xs text-rose-400">
-                    {passwordForm.formState.errors.confirmPassword.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="sm:col-span-3 flex justify-end pt-1">
-                <button
-                  type="submit"
-                  disabled={changePasswordMutation.isPending}
-                  className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {changePasswordMutation.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <KeyRound className="h-3.5 w-3.5" />
-                  )}
-                  <span>Update Password</span>
-                </button>
-              </div>
-            </form>
-          </div>
+          {/* Conditional Password & Security Card */}
+          <PasswordSecurityCard
+            user={user}
+            containerRef={passwordSectionRef}
+            googleVerifyError={googleVerifyError}
+            googleVerifiedHint={googleVerifiedHint}
+          />
 
           {/* Email Verification Card */}
-          <div className="rounded-3xl border border-white/10 bg-[#111114]/95 p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="rounded-2xl border border-[#292929] bg-[#171717] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-400 shrink-0">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-400 shrink-0">
                 <Mail className="h-5 w-5" />
               </span>
               <div>
-                <h2 className="text-base font-semibold text-[#F9F8F6]">Email Verification</h2>
-                <p className="text-xs text-[#9E9AA0] mt-1">
+                <h2 className="font-heading text-base font-semibold text-[#FAFAFA]">
+                  Email Verification
+                </h2>
+                <p className="text-xs text-[#A3A3A3] mt-1">
                   {user.isEmailVerified
                     ? `${user.email} is verified.`
                     : `${user.email} is currently unverified. Send yourself a fresh 24-hour verification link.`}
@@ -696,14 +568,16 @@ export default function ProfilePage() {
           </div>
 
           {/* Active Sessions Card */}
-          <div className="rounded-3xl border border-rose-500/20 bg-[#111114]/95 p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="rounded-2xl border border-rose-500/20 bg-[#171717] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/12 border border-rose-500/25 text-rose-400 shrink-0">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/12 border border-rose-500/25 text-rose-400 shrink-0">
                 <LogOut className="h-5 w-5" />
               </span>
               <div>
-                <h2 className="text-base font-semibold text-[#F9F8F6]">Active Sessions</h2>
-                <p className="text-xs text-[#9E9AA0] mt-1 max-w-md leading-relaxed">
+                <h2 className="font-heading text-base font-semibold text-[#FAFAFA]">
+                  Active Sessions
+                </h2>
+                <p className="text-xs text-[#A3A3A3] mt-1 max-w-md leading-relaxed">
                   Revoke all active refresh tokens and sign out from every device immediately.
                 </p>
               </div>
@@ -721,5 +595,20 @@ export default function ProfilePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-[55vh] flex flex-col items-center justify-center gap-3 text-[#A3A3A3]">
+          <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
+          <p className="text-sm">Loading your profile...</p>
+        </div>
+      }
+    >
+      <ProfilePageContent />
+    </Suspense>
   );
 }

@@ -210,3 +210,60 @@ export const sendPasswordChangedNotificationEmail = async (params: {
     `
   });
 };
+
+export const sendPasswordSetupVerificationEmail = async (params: {
+  to: string;
+  fullName: string;
+  code: string;
+}): Promise<EmailDeliveryResult> => {
+  const safeName = escapeHtml(params.fullName);
+  const safeCode = escapeHtml(params.code);
+
+  return sendEmail({
+    to: params.to,
+    subject: 'Lensora security verification code',
+    text: [
+      `Hi ${params.fullName},`,
+      '',
+      'Use this one-time verification code to authorize setting an account password on Lensora:',
+      params.code,
+      '',
+      'This code expires in 10 minutes and can only be used once. If you did not request this, secure your account immediately.'
+    ].join('\n'),
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #111827;">
+        <h2>Security Verification Code</h2>
+        <p style="line-height: 1.6;">
+          Hi ${safeName}, use this single-use verification code to authorize setting an email password for your Lensora account:
+        </p>
+        <p style="margin: 24px 0; font-size: 28px; font-weight: 700; letter-spacing: 0.2em; color: #111827;">
+          ${safeCode}
+        </p>
+        <p style="font-size: 13px; color: #6b7280; line-height: 1.5;">
+          This code expires in 10 minutes and can only be used once.
+        </p>
+      </div>
+    `
+  });
+};
+
+export const sendPasswordSetConfirmationEmail = async (params: {
+  to: string;
+  fullName: string;
+}): Promise<EmailDeliveryResult> => {
+  const safeName = escapeHtml(params.fullName);
+
+  return sendEmail({
+    to: params.to,
+    subject: 'Email & password sign-in enabled on Lensora',
+    text: `Hi ${params.fullName},\n\nA password was recently configured on your Lensora account. You can now sign in with either Google or your email and password. All other active sessions were signed out for your security.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #111827;">
+        <h2>Password Login Enabled</h2>
+        <p style="line-height: 1.6;">
+          Hi ${safeName}, a password was configured for your Lensora account. Your existing Google connection remains active, and all other sessions were signed out for your security.
+        </p>
+      </div>
+    `
+  });
+};

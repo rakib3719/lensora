@@ -9,6 +9,7 @@ import {
   changePassword,
   forgotPassword,
   getMe,
+  getPasswordChallengeStatus,
   googleAuthCallback,
   googleAuthStart,
   login,
@@ -18,7 +19,9 @@ import {
   register,
   resendVerification,
   resetPassword,
-  verifyEmail
+  setPassword,
+  verifyEmail,
+  verifyPasswordIdentity
 } from './auth.controller';
 import {
   changePasswordSchema,
@@ -27,8 +30,10 @@ import {
   loginSchema,
   registerSchema,
   resetPasswordSchema,
+  setPasswordSchema,
   verifyEmailBodySchema,
-  verifyEmailQuerySchema
+  verifyEmailQuerySchema,
+  verifyPasswordIdentitySchema
 } from './auth.validation';
 
 const authRouter = Router();
@@ -80,9 +85,35 @@ authRouter.get('/me', verifyAuth, getMe);
 authRouter.post(
   '/change-password',
   authActionRateLimiter,
+  verifyCookieRequestOrigin,
   verifyAuth,
   validateRequest(changePasswordSchema),
   changePassword
+);
+authRouter.patch(
+  '/password/change',
+  authActionRateLimiter,
+  verifyCookieRequestOrigin,
+  verifyAuth,
+  validateRequest(changePasswordSchema),
+  changePassword
+);
+authRouter.post(
+  '/password/verify',
+  authActionRateLimiter,
+  verifyCookieRequestOrigin,
+  verifyAuth,
+  validateRequest(verifyPasswordIdentitySchema),
+  verifyPasswordIdentity
+);
+authRouter.get('/password/challenge', verifyAuth, getPasswordChallengeStatus);
+authRouter.post(
+  '/password/set',
+  authActionRateLimiter,
+  verifyCookieRequestOrigin,
+  verifyAuth,
+  validateRequest(setPasswordSchema),
+  setPassword
 );
 authRouter.post(
   '/forgot-password',

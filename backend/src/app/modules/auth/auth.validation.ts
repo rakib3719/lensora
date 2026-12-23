@@ -55,10 +55,59 @@ export const googleStartQuerySchema = z.object({
 export const changePasswordSchema = z.object({
   body: z
     .object({
-      currentPassword: z.string().min(1).optional(),
-      newPassword: passwordSchema
+      currentPassword: z.string().min(1, 'Current password is required.'),
+      newPassword: passwordSchema,
+      confirmPassword: z.string().optional()
     })
     .strict()
+    .refine(
+      (data) => data.confirmPassword === undefined || data.newPassword === data.confirmPassword,
+      {
+        message: 'Password confirmation does not match.',
+        path: ['confirmPassword']
+      }
+    )
+});
+
+export const verifyPasswordIdentitySchema = z.object({
+  body: z.discriminatedUnion('method', [
+    z
+      .object({
+        method: z.literal('GOOGLE')
+      })
+      .strict(),
+    z
+      .object({
+        method: z.literal('EMAIL_REQUEST')
+      })
+      .strict(),
+    z
+      .object({
+        method: z.literal('EMAIL_VERIFY'),
+        code: z
+          .string()
+          .trim()
+          .regex(/^\d{6}$/, 'Verification code must be a 6-digit number.')
+      })
+      .strict()
+  ])
+});
+
+export const setPasswordSchema = z.object({
+  body: z
+    .object({
+      newPassword: passwordSchema,
+      confirmPassword: z.string().optional(),
+      verificationToken: z.string().trim().min(16).optional()
+    })
+    .strict()
+    .refine(
+      (data) => data.confirmPassword === undefined || data.newPassword === data.confirmPassword,
+      {
+        message: 'Password confirmation does not match.',
+        path: ['confirmPassword']
+      }
+    )
 });
 
 export const forgotPasswordSchema = z.object({
@@ -82,5 +131,7 @@ export type RegisterInput = z.infer<typeof registerSchema>['body'];
 export type LoginInput = z.infer<typeof loginSchema>['body'];
 export type GoogleStartQuery = z.infer<typeof googleStartQuerySchema>['query'];
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>['body'];
+export type VerifyPasswordIdentityInput = z.infer<typeof verifyPasswordIdentitySchema>['body'];
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>['body'];
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>['body'];
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>['body'];

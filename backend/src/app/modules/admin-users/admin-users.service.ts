@@ -1,57 +1,20 @@
 import { getPrismaClient } from '../../../lib/prisma';
 import AppError from '../../errors/AppError';
 import type {
-  IOwnerProfileSummary,
   IPublicUser,
   UserRole,
   UserStatus,
   VerificationStatus
 } from '../../interfaces/auth.interface';
-import { toPublicUser } from '../auth/auth.service';
+import { toPublicUser, USER_PUBLIC_SELECT, type UserRecordWithProfile } from '../auth/auth.service';
 import {
   ADMIN_USER_SORT_FIELDS,
   type AdminUserSortField,
   type ListAdminUsersQuery
 } from './admin-users.validation';
 
-type UserRow = {
-  id: string;
-  fullName: string;
-  email: string;
-  passwordHash: string | null;
-  avatarUrl: string | null;
-  phone: string | null;
-  role: UserRole;
-  status: UserStatus;
-  emailVerifiedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-  ownerProfile: IOwnerProfileSummary | null;
-};
-
-const USER_ADMIN_SELECT = {
-  id: true,
-  fullName: true,
-  email: true,
-  passwordHash: true,
-  avatarUrl: true,
-  phone: true,
-  role: true,
-  status: true,
-  emailVerifiedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  ownerProfile: {
-    select: {
-      id: true,
-      businessName: true,
-      businessAddress: true,
-      verificationStatus: true,
-      rejectionReason: true,
-      verifiedAt: true
-    }
-  }
-} as const;
+type UserRow = UserRecordWithProfile;
+const USER_ADMIN_SELECT = USER_PUBLIC_SELECT;
 
 export interface AdminUsersStats {
   totalUsers: number;

@@ -30,6 +30,8 @@ const mockUser: AuthUser = {
   phone: null,
   role: 'CREATOR',
   status: 'ACTIVE',
+  hasPassword: true,
+  providers: ['EMAIL'],
   isEmailVerified: false,
   emailVerifiedAt: null,
   createdAt: '2026-12-22T12:00:00.000Z',

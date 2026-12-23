@@ -115,12 +115,19 @@ const createInMemoryPrisma = () => {
     return true;
   };
 
-  const prismaMock = {
+  const hydrateUser = (user: FakeUser) => ({
+    ...user,
+    authAccounts: Array.from(authAccounts.values())
+      .filter((acc) => acc.userId === user.id)
+      .map((acc) => ({ provider: acc.provider }))
+  });
+
+  const prismaMock: Record<string, unknown> = {
     user: {
       findUnique: jest.fn(async ({ where }: { where: { id?: string; email?: string } }) => {
         for (const u of users.values()) {
           if ((where.id && u.id === where.id) || (where.email && u.email === where.email)) {
-            return { ...u };
+            return hydrateUser(u);
           }
         }
         return null;
@@ -139,7 +146,7 @@ const createInMemoryPrisma = () => {
             .filter((u) => matchesWhereUser(u, where))
             .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
             .slice(skip, skip + take)
-            .map((u) => ({ ...u }));
+            .map(hydrateUser);
         }
       ),
       count: jest.fn(async (args?: { where?: Record<string, unknown> }) => {
@@ -188,7 +195,7 @@ const createInMemoryPrisma = () => {
           authAccounts.set(`${acc.provider}:${acc.providerAccountId}`, acc);
         }
 
-        return { ...user };
+        return hydrateUser(user);
       }),
       update: jest.fn(
         async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -210,7 +217,35 @@ const createInMemoryPrisma = () => {
             updatedAt: new Date()
           };
           users.set(where.id, updated);
-          return { ...updated };
+          return hydrateUser(updated);
+        }
+      ),
+      updateMany: jest.fn(
+        async ({
+          where,
+          data
+        }: {
+          where: Record<string, unknown>;
+          data: Record<string, unknown>;
+        }) => {
+          let count = 0;
+          for (const [id, u] of users.entries()) {
+            const matchId = where.id === undefined || u.id === where.id;
+            const matchNullPwd =
+              where.passwordHash === undefined || u.passwordHash === where.passwordHash;
+            if (matchId && matchNullPwd) {
+              const updated: FakeUser = {
+                ...u,
+                ...(data.passwordHash !== undefined
+                  ? { passwordHash: data.passwordHash as string | null }
+                  : {}),
+                updatedAt: new Date()
+              };
+              users.set(id, updated);
+              count += 1;
+            }
+          }
+          return { count };
         }
       )
     },
@@ -227,7 +262,7 @@ const createInMemoryPrisma = () => {
             return null;
           }
           const user = users.get(acc.userId) ?? null;
-          return { ...acc, user: user ? { ...user } : null };
+          return { ...acc, user: user ? hydrateUser(user) : null };
         }
       ),
       create: jest.fn(
@@ -341,11 +376,14 @@ const createInMemoryPrisma = () => {
       updateMany: jest.fn(
         async ({ where, data }: { where: Record<string, unknown>; data: { usedAt: Date } }) => {
           let count = 0;
+          const expiresFilter = where.expiresAt as { gt?: Date } | undefined;
           for (const [id, vt] of verificationTokens.entries()) {
-            if (
-              (where.userId === undefined || vt.userId === where.userId) &&
-              (where.usedAt === undefined || vt.usedAt === where.usedAt)
-            ) {
+            const matchUser = where.userId === undefined || vt.userId === where.userId;
+            const matchHash = where.tokenHash === undefined || vt.tokenHash === where.tokenHash;
+            const matchUsed = where.usedAt === undefined || vt.usedAt === where.usedAt;
+            const matchExpiry =
+              !expiresFilter?.gt || vt.expiresAt.getTime() > expiresFilter.gt.getTime();
+            if (matchUser && matchHash && matchUsed && matchExpiry) {
               verificationTokens.set(id, { ...vt, usedAt: data.usedAt });
               count += 1;
             }
@@ -369,7 +407,16 @@ const createInMemoryPrisma = () => {
         return log;
       })
     },
-    $transaction: jest.fn(async (operations: Promise<unknown>[]) => Promise.all(operations))
+    $transaction: jest.fn(
+      async (
+        operations: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)
+      ): Promise<unknown> => {
+        if (typeof operations === 'function') {
+          return operations(prismaMock);
+        }
+        return Promise.all(operations);
+      }
+    )
   };
 
   return {
@@ -901,5 +948,333 @@ describe('Lensora Auth, JWT, RBAC & Google OAuth API', () => {
         }
       })
     ).toThrow(/\/api\/v1\/auth\/google\/callback/);
+  });
+
+  it('enforces provider-aware password metadata, fresh email OTP verification before password/set, replay protection, and dual login without duplicate users', async () => {
+    jest.spyOn(emailUtils, 'isEmailConfigured').mockReturnValue(true);
+    let capturedOtp: string | null = null;
+    jest
+      .spyOn(emailUtils, 'sendPasswordSetupVerificationEmail')
+      .mockImplementation(async (params) => {
+        capturedOtp = params.code;
+        return { sent: true };
+      });
+    jest.spyOn(emailUtils, 'sendPasswordSetConfirmationEmail').mockResolvedValue({ sent: true });
+    jest.spyOn(emailUtils, 'sendGoogleWelcomeEmail').mockResolvedValue({ sent: true });
+
+    jest.spyOn(googleOAuthProvider, 'exchangeGoogleCodeAndVerifyIdentity').mockResolvedValue({
+      sub: 'google-sub-pwd-setup-1',
+      email: 'google.creator@lensora.test',
+      emailVerified: true,
+      fullName: 'Google Creator',
+      avatarUrl: null
+    });
+
+    // Sign in via Google -> Google-only account (hasPassword: false, providers: ['GOOGLE'])
+    const startRes = await supertest(app).get('/api/v1/auth/google?role=CREATOR');
+    const state = new URL(startRes.headers.location).searchParams.get('state')!;
+    const oauthCookie = extractCookie(startRes.headers['set-cookie'], AUTH_COOKIES.OAUTH_CONTEXT)!;
+
+    const cbRes = await supertest(app)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'auth-code-google-only', state })
+      .set('Cookie', [oauthCookie]);
+    expect(cbRes.status).toBe(302);
+
+    const refreshCookie = extractCookie(cbRes.headers['set-cookie'], AUTH_COOKIES.REFRESH_TOKEN)!;
+    const refreshRes = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [refreshCookie]);
+    expect(refreshRes.status).toBe(200);
+    const accessToken = refreshRes.body.data.accessToken as string;
+    const meRes = await supertest(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${accessToken}`);
+
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.hasPassword).toBe(false);
+    expect(meRes.body.data.providers).toEqual(['GOOGLE']);
+    expect(meRes.body.data.passwordHash).toBeUndefined();
+
+    // Unauthenticated requests are rejected
+    expect(
+      (await supertest(app).post('/api/v1/auth/password/verify').send({ method: 'EMAIL_REQUEST' }))
+        .status
+    ).toBe(401);
+    expect(
+      (await supertest(app).post('/api/v1/auth/password/set').send({ newPassword: 'Password123' }))
+        .status
+    ).toBe(401);
+    expect(
+      (
+        await supertest(app)
+          .patch('/api/v1/auth/password/change')
+          .send({ currentPassword: 'Password123', newPassword: 'Password456' })
+      ).status
+    ).toBe(401);
+
+    // Google-only user cannot call Change Password or bypass Set Password verification
+    const changeBlocked = await supertest(app)
+      .patch('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ currentPassword: 'AnyPassword1', newPassword: 'Password123' });
+    expect(changeBlocked.status).toBe(400);
+
+    const unverifiedSet = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ newPassword: 'Password123', confirmPassword: 'Password123' });
+    expect(unverifiedSet.status).toBe(403);
+
+    // Request email verification OTP
+    const reqOtp = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'EMAIL_REQUEST' });
+    expect(reqOtp.status).toBe(200);
+    expect(capturedOtp).toMatch(/^\d{6}$/);
+
+    // Wrong OTP rejected
+    const wrongOtp = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'EMAIL_VERIFY', code: '000000' });
+    expect(wrongOtp.status).toBe(400);
+
+    // Correct OTP succeeds once and rejects OTP replay
+    const verifyOtp = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'EMAIL_VERIFY', code: capturedOtp! });
+    expect(verifyOtp.status).toBe(200);
+    const verificationToken = verifyOtp.body.data.verificationToken as string;
+    expect(verificationToken).toBeTruthy();
+
+    const replayOtp = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'EMAIL_VERIFY', code: capturedOtp! });
+    expect(replayOtp.status).toBe(400);
+
+    // Mismatched confirmPassword rejected
+    const mismatchRes = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        newPassword: 'Password123',
+        confirmPassword: 'Password999',
+        verificationToken
+      });
+    expect(mismatchRes.status).toBe(400);
+
+    // Valid setPassword succeeds, revokes prior session, updates hasPassword & providers
+    const setRes = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        newPassword: 'Password123',
+        confirmPassword: 'Password123',
+        verificationToken
+      });
+    expect(setRes.status).toBe(200);
+    expect(setRes.body.data.user.hasPassword).toBe(true);
+    expect(setRes.body.data.user.providers).toEqual(expect.arrayContaining(['GOOGLE', 'EMAIL']));
+
+    // Old refresh cookie revoked
+    const oldRefreshCheck = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [refreshCookie]);
+    expect(oldRefreshCheck.status).toBe(401);
+
+    // Challenge token replay and existing-password /password/set attempts rejected
+    const replayGrant = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${setRes.body.data.accessToken as string}`)
+      .send({
+        newPassword: 'Password999',
+        confirmPassword: 'Password999',
+        verificationToken
+      });
+    expect([403, 409]).toContain(replayGrant.status);
+
+    const bypassCheck = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${setRes.body.data.accessToken as string}`)
+      .send({ method: 'EMAIL_REQUEST' });
+    expect(bypassCheck.status).toBe(409);
+
+    // User can log in with email/password AND still via Google without creating duplicate users
+    const pwdLogin = await supertest(app).post('/api/v1/auth/login').send({
+      email: 'google.creator@lensora.test',
+      password: 'Password123'
+    });
+    expect(pwdLogin.status).toBe(200);
+    expect(pwdLogin.body.data.user.id).toBe(meRes.body.data.id);
+    expect(pwdLogin.body.data.user.hasPassword).toBe(true);
+
+    // Subsequent Google login still resolves to the exact same user with zero duplicates
+    const googleAgainStart = await supertest(app).get('/api/v1/auth/google?role=CREATOR');
+    const googleAgainState = new URL(googleAgainStart.headers.location).searchParams.get('state')!;
+    const googleAgainCtx = extractCookie(
+      googleAgainStart.headers['set-cookie'],
+      AUTH_COOKIES.OAUTH_CONTEXT
+    )!;
+    const googleAgainCb = await supertest(app)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'auth-code-google-again', state: googleAgainState })
+      .set('Cookie', [googleAgainCtx]);
+    expect(googleAgainCb.status).toBe(302);
+    const googleAgainRefresh = extractCookie(
+      googleAgainCb.headers['set-cookie'],
+      AUTH_COOKIES.REFRESH_TOKEN
+    )!;
+    const googleAgainSession = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [googleAgainRefresh]);
+    expect(googleAgainSession.status).toBe(200);
+    expect(googleAgainSession.body.data.user.id).toBe(meRes.body.data.id);
+    expect(googleAgainSession.body.data.user.hasPassword).toBe(true);
+
+    expect(db.stores.users.size).toBe(1);
+
+    // PATCH /api/v1/auth/password/change requires current password
+    const patchChange = await supertest(app)
+      .patch('/api/v1/auth/password/change')
+      .set('Authorization', `Bearer ${pwdLogin.body.data.accessToken as string}`)
+      .send({
+        currentPassword: 'Password123',
+        newPassword: 'UpdatedPassword123',
+        confirmPassword: 'UpdatedPassword123'
+      });
+    expect(patchChange.status).toBe(200);
+  });
+
+  it('supports Google re-authentication verification for setting initial password and rejects mismatched Google account or expired challenge', async () => {
+    jest.spyOn(emailUtils, 'sendGoogleWelcomeEmail').mockResolvedValue({ sent: true });
+    jest.spyOn(emailUtils, 'sendPasswordSetConfirmationEmail').mockResolvedValue({ sent: true });
+
+    const exchangeSpy = jest
+      .spyOn(googleOAuthProvider, 'exchangeGoogleCodeAndVerifyIdentity')
+      .mockResolvedValue({
+        sub: 'google-sub-owner-1',
+        email: 'owner.google@lensora.test',
+        emailVerified: true,
+        fullName: 'Owner Google',
+        avatarUrl: null
+      });
+
+    // Sign in initially via Google
+    const startRes = await supertest(app).get('/api/v1/auth/google?role=STUDIO_OWNER');
+    const loginState = new URL(startRes.headers.location).searchParams.get('state')!;
+    const loginCtx = extractCookie(startRes.headers['set-cookie'], AUTH_COOKIES.OAUTH_CONTEXT)!;
+    const loginCb = await supertest(app)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'login-code', state: loginState })
+      .set('Cookie', [loginCtx]);
+
+    const sessionCookie = extractCookie(loginCb.headers['set-cookie'], AUTH_COOKIES.REFRESH_TOKEN)!;
+    const sessionRes = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [sessionCookie]);
+    const accessToken = sessionRes.body.data.accessToken as string;
+
+    // Start Google re-authentication
+    const verifyStart = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'GOOGLE' });
+    expect(verifyStart.status).toBe(200);
+    const verifyState = new URL(verifyStart.body.data.authorizationUrl).searchParams.get('state')!;
+    const verifyCtx = extractCookie(verifyStart.headers['set-cookie'], AUTH_COOKIES.OAUTH_CONTEXT)!;
+
+    // Mismatched Google account fails cleanly without wiping active user session
+    exchangeSpy.mockResolvedValueOnce({
+      sub: 'different-google-sub-999',
+      email: 'attacker@gmail.com',
+      emailVerified: true,
+      fullName: 'Different User',
+      avatarUrl: null
+    });
+    const mismatchCb = await supertest(app)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'mismatch-code', state: verifyState })
+      .set('Cookie', [verifyCtx]);
+    expect(mismatchCb.status).toBe(302);
+    expect(mismatchCb.headers.location).toContain('error=google_account_mismatch');
+
+    // Fresh retry with matching Google identity sets HttpOnly setup cookie
+    const verifyStart2 = await supertest(app)
+      .post('/api/v1/auth/password/verify')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ method: 'GOOGLE' });
+    const verifyState2 = new URL(verifyStart2.body.data.authorizationUrl).searchParams.get(
+      'state'
+    )!;
+    const verifyCtx2 = extractCookie(
+      verifyStart2.headers['set-cookie'],
+      AUTH_COOKIES.OAUTH_CONTEXT
+    )!;
+
+    exchangeSpy.mockResolvedValueOnce({
+      sub: 'google-sub-owner-1',
+      email: 'owner.google@lensora.test',
+      emailVerified: true,
+      fullName: 'Owner Google',
+      avatarUrl: null
+    });
+
+    const verifyCb = await supertest(app)
+      .get('/api/v1/auth/google/callback')
+      .query({ code: 'matching-code', state: verifyState2 })
+      .set('Cookie', [verifyCtx2]);
+    expect(verifyCb.status).toBe(302);
+    expect(verifyCb.headers.location).toContain('verified=google');
+    const pwdSetupCookie = extractCookie(
+      verifyCb.headers['set-cookie'],
+      AUTH_COOKIES.PASSWORD_SETUP
+    )!;
+    expect(pwdSetupCookie).toBeTruthy();
+
+    // Challenge status endpoint confirms cookie validity
+    const statusRes = await supertest(app)
+      .get('/api/v1/auth/password/challenge')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Cookie', [pwdSetupCookie]);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.verified).toBe(true);
+
+    // Expired challenge token cannot be used
+    const expiredToken = jwt.sign(
+      {
+        sub: sessionRes.body.data.user.id,
+        jti: 'expired-jti',
+        action: 'SET_PASSWORD',
+        type: 'password_setup_challenge'
+      },
+      TEST_ACCESS_SECRET,
+      { expiresIn: -10, issuer: JWT_ISSUER, audience: JWT_AUDIENCE }
+    );
+    const expiredSetRes = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        newPassword: 'OwnerPassword123',
+        confirmPassword: 'OwnerPassword123',
+        verificationToken: expiredToken
+      });
+    expect(expiredSetRes.status).toBe(403);
+
+    // Complete password setup using HttpOnly cookie
+    const setRes = await supertest(app)
+      .post('/api/v1/auth/password/set')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Cookie', [pwdSetupCookie])
+      .send({
+        newPassword: 'OwnerPassword123',
+        confirmPassword: 'OwnerPassword123'
+      });
+    expect(setRes.status).toBe(200);
+    expect(setRes.body.data.user.hasPassword).toBe(true);
+    expect(setRes.body.data.user.providers).toEqual(expect.arrayContaining(['GOOGLE', 'EMAIL']));
   });
 });
