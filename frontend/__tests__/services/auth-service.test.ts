@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { useCurrentUser, useLogin } from '@/hooks/use-auth';
+import { useCurrentUser, useLogin, useLogout } from '@/hooks/use-auth';
 import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/auth-token';
 import { authService } from '@/services/auth.service';
 import type { AuthSessionData, AuthUser } from '@/types/auth';
@@ -98,5 +98,24 @@ describe('Frontend Auth Service & TanStack Query Hooks', () => {
     });
 
     expect(result.current.data).toEqual(mockUser);
+  });
+
+  it('clears all private query caches (admin, owner, profile) on logout', async () => {
+    vi.spyOn(authService, 'logout').mockResolvedValueOnce(undefined);
+
+    const { Wrapper, queryClient } = createWrapper();
+    queryClient.setQueryData(['auth', 'me'], mockUser);
+    queryClient.setQueryData(['owner', 'studios', 'list'], { studios: [] });
+    queryClient.setQueryData(['admin', 'users', 'list'], { users: [] });
+    queryClient.setQueryData(['categories'], [{ id: '1', name: 'Photo' }]);
+
+    const { result } = renderHook(() => useLogout(), { wrapper: Wrapper });
+    await result.current.mutateAsync();
+
+    expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
+    expect(queryClient.getQueryData(['owner', 'studios', 'list'])).toBeUndefined();
+    expect(queryClient.getQueryData(['admin', 'users', 'list'])).toBeUndefined();
+    // Public categories cache remains untouched
+    expect(queryClient.getQueryData(['categories'])).toHaveLength(1);
   });
 });

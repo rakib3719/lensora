@@ -5,25 +5,34 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import {
   blockRoomByAdmin,
+  createOwnerEquipment,
   createOwnerRoom,
+  createOwnerRoomSlots,
   createOwnerStudio,
+  deleteOwnerEquipment,
   deleteOwnerRoom,
+  deleteOwnerRoomSlots,
   deleteOwnerStudio,
   getOwnerRoomSlots,
   getOwnerStudioById,
   listActiveCategories,
+  listActiveFacilities,
   listAdminStudios,
   listOwnerStudios,
+  updateOwnerEquipment,
   updateOwnerRoom,
   updateOwnerRoomSlots,
   updateOwnerStudio,
   updateStudioStatusByAdmin
 } from './studios.service';
 import type {
+  CreateEquipmentInput,
   CreateOwnerStudioInput,
   CreateRoomInput,
+  CreateRoomSlotsInput,
   ListAdminStudiosQuery,
   ListOwnerStudiosQuery,
+  UpdateEquipmentInput,
   UpdateOwnerStudioInput,
   UpdateRoomInput
 } from './studios.validation';
@@ -35,6 +44,16 @@ export const getCategories = catchAsync(async (_req: Request, res: Response) => 
     success: true,
     message: 'Studio categories retrieved successfully.',
     data: categories
+  });
+});
+
+export const getFacilities = catchAsync(async (_req: Request, res: Response) => {
+  const facilities = await listActiveFacilities();
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Studio facilities retrieved successfully.',
+    data: facilities
   });
 });
 
@@ -181,6 +200,84 @@ export const patchRoomSlots = catchAsync(async (req: Request, res: Response) => 
     statusCode: 200,
     success: true,
     message: 'Slot availability updated successfully.',
+    data: result
+  });
+});
+
+export const addRoomSlots = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const result = await createOwnerRoomSlots(
+    req.user.userId,
+    String(req.params.studioId),
+    String(req.params.roomId),
+    req.body as CreateRoomSlotsInput
+  );
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Hourly slots created successfully.',
+    data: result
+  });
+});
+
+export const removeRoomSlots = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const result = await deleteOwnerRoomSlots(
+    req.user.userId,
+    String(req.params.studioId),
+    String(req.params.roomId),
+    req.body.slotIds as string[]
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Eligible slots deleted successfully.',
+    data: result
+  });
+});
+
+export const addEquipment = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const equipment = await createOwnerEquipment(
+    req.user.userId,
+    String(req.params.studioId),
+    req.body as CreateEquipmentInput
+  );
+  sendResponse(res, {
+    statusCode: 201,
+    success: true,
+    message: 'Studio equipment added successfully.',
+    data: equipment
+  });
+});
+
+export const editEquipment = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const equipment = await updateOwnerEquipment(
+    req.user.userId,
+    String(req.params.studioId),
+    String(req.params.equipmentId),
+    req.body as UpdateEquipmentInput
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Studio equipment updated successfully.',
+    data: equipment
+  });
+});
+
+export const removeEquipment = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const result = await deleteOwnerEquipment(
+    req.user.userId,
+    String(req.params.studioId),
+    String(req.params.equipmentId)
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Studio equipment deleted successfully.',
     data: result
   });
 });

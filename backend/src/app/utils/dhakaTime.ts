@@ -93,7 +93,8 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
   }
 
   const horizonDays = Math.min(Math.max(input.horizonDays ?? 14, 1), 60);
-  const startDateStr = getDhakaTodayDateStr(input.now ?? new Date());
+  const referenceNow = input.now ?? new Date();
+  const startDateStr = getDhakaTodayDateStr(referenceNow);
   const slots: GeneratedSlotDraft[] = [];
 
   for (let offset = 0; offset < horizonDays; offset += 1) {
@@ -107,12 +108,18 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
     const specificBlocked = dateBlockMap.get(dateStr);
 
     for (let hour = startHour; hour < endHour; hour += 1) {
+      const slotStartUtc = dhakaDateHourToUtc(dateStr, hour);
+      // Never generate slots whose start hour has already passed in real time
+      if (slotStartUtc.getTime() < referenceNow.getTime()) {
+        continue;
+      }
+
       const hourLabel = formatHourString(hour);
       const isBlocked =
         recurringBlockedSet.has(hourLabel) || Boolean(specificBlocked?.has(hourLabel));
 
       slots.push({
-        startTime: dhakaDateHourToUtc(dateStr, hour),
+        startTime: slotStartUtc,
         endTime: dhakaDateHourToUtc(dateStr, hour + 1),
         status: isBlocked ? 'BLOCKED' : 'AVAILABLE'
       });

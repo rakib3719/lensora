@@ -15,6 +15,10 @@ import sendResponse from './app/utils/sendResponse';
 
 const app: Application = express();
 
+if (config.app.nodeEnv === 'production') {
+  app.set('trust proxy', 1);
+}
+
 const corsOptions: CorsOptions = {
   origin: config.app.corsOrigins.includes('*') ? '*' : [...config.app.corsOrigins],
   credentials: true

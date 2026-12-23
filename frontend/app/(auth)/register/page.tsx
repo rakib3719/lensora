@@ -149,7 +149,8 @@ function RegisterFormContent() {
           ? 'Account created! Check your email for a verification link.'
           : 'Account created! You can verify your email anytime from your profile.'
       );
-      router.replace(redirectPath);
+      const target = searchParams.get('redirect') ? redirectPath : '/dashboard';
+      router.replace(target);
     } catch {
       // Error toast is already surfaced by the Axios response interceptor
     }

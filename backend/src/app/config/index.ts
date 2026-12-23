@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { API_PREFIX } from '../constants';
 import { type AppConfig, buildConfig, env, formatEnvErrors } from './env';
 
 export type { AppConfig };
@@ -66,7 +67,13 @@ export const requireGoogleConfig = (cfg: AppConfig = config) =>
     z.object({
       GOOGLE_CLIENT_ID: z.string().min(1, 'GOOGLE_CLIENT_ID is required.'),
       GOOGLE_CLIENT_SECRET: z.string().min(1, 'GOOGLE_CLIENT_SECRET is required.'),
-      callbackUrl: z.string().url('GOOGLE_CALLBACK_URL must be a valid URL.')
+      callbackUrl: z
+        .string()
+        .url('GOOGLE_CALLBACK_URL must be a valid URL.')
+        .refine(
+          (value) => new URL(value).pathname === `${API_PREFIX}/auth/google/callback`,
+          `GOOGLE_CALLBACK_URL path must match ${API_PREFIX}/auth/google/callback.`
+        )
     }),
     {
       GOOGLE_CLIENT_ID: cfg.google.clientId,

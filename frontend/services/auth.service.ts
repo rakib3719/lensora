@@ -1,13 +1,16 @@
-import { clearAccessToken, setAccessToken } from '@/lib/auth-token';
+import { clearAccessToken, clearClientSessionFlag, setAccessToken } from '@/lib/auth-token';
 import { API_BASE_URL, apiClient } from '@/services/api-client';
 import type {
   ApiResponse,
   AuthSessionData,
   AuthUser,
+  ChangePasswordPayload,
+  ForgotPasswordPayload,
   GoogleAuthOptions,
   LoginPayload,
   RegisterPayload,
   ResendVerificationData,
+  ResetPasswordPayload,
   VerifyEmailPayload,
 } from '@/types/auth';
 
@@ -40,16 +43,22 @@ export const authService = {
   },
 
   async refreshSession(options?: { silent?: boolean }): Promise<AuthSessionData> {
-    const { data } = await apiClient.post<ApiResponse<AuthSessionData>>(
-      '/auth/refresh',
-      {},
-      {
-        skipAuthRefresh: true,
-        skipErrorToast: options?.silent ?? false,
-      }
-    );
-    setAccessToken(data.data.accessToken);
-    return data.data;
+    try {
+      const { data } = await apiClient.post<ApiResponse<AuthSessionData>>(
+        '/auth/refresh',
+        {},
+        {
+          skipAuthRefresh: true,
+          skipErrorToast: options?.silent ?? false,
+        }
+      );
+      setAccessToken(data.data.accessToken);
+      return data.data;
+    } catch (error) {
+      clearAccessToken();
+      clearClientSessionFlag();
+      throw error;
+    }
   },
 
   async logout(): Promise<void> {
@@ -64,6 +73,7 @@ export const authService = {
       );
     } finally {
       clearAccessToken();
+      clearClientSessionFlag();
     }
   },
 
@@ -72,7 +82,32 @@ export const authService = {
       await apiClient.post<ApiResponse<null>>('/auth/logout-all', {});
     } finally {
       clearAccessToken();
+      clearClientSessionFlag();
     }
+  },
+
+  async changePassword(payload: ChangePasswordPayload): Promise<AuthSessionData> {
+    const { data } = await apiClient.post<ApiResponse<AuthSessionData>>(
+      '/auth/change-password',
+      payload
+    );
+    setAccessToken(data.data.accessToken);
+    return data.data;
+  },
+
+  async forgotPassword(payload: ForgotPasswordPayload): Promise<{ accepted: boolean }> {
+    const { data } = await apiClient.post<ApiResponse<{ accepted: boolean }>>(
+      '/auth/forgot-password',
+      payload,
+      { skipAuthRefresh: true }
+    );
+    return data.data;
+  },
+
+  async resetPassword(payload: ResetPasswordPayload): Promise<void> {
+    await apiClient.post<ApiResponse<null>>('/auth/reset-password', payload, {
+      skipAuthRefresh: true,
+    });
   },
 
   async getCurrentUser(options?: { silent?: boolean }): Promise<AuthUser> {

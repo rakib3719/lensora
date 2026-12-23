@@ -177,12 +177,8 @@ export default function AdminStudiosPage() {
               Admin Moderation
             </span>
           </div>
-          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#F9F8F6]">
-            Studios{' '}
-            <span className="font-editorial italic font-normal text-[1.12em] text-[#F5F2EB]">
-              &amp; Rooms
-            </span>
-            <span className="text-[#F26716]">.</span>
+          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#FAFAFA]">
+            Studios &amp; Rooms Moderation
           </h1>
           <p className="text-sm text-[#9E9AA0]">
             Review studio submissions, approve or suspend listings, and block or unblock individual

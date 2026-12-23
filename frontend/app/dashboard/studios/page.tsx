@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Ban,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -25,6 +24,7 @@ import { toast } from 'sonner';
 import { RoomFormModal } from '@/components/studios/room-form-modal';
 import { RoomSlotsModal } from '@/components/studios/room-slots-modal';
 import { StudioDetailsModal } from '@/components/studios/studio-details-modal';
+import { StudioEditModal } from '@/components/studios/studio-edit-modal';
 import {
   formatBdtFromMinor,
   RoomStatusBadge,
@@ -61,6 +61,7 @@ export default function OwnerStudiosPage() {
 
   // Modals
   const [detailsStudio, setDetailsStudio] = useState<StudioItem | null>(null);
+  const [editStudio, setEditStudio] = useState<StudioItem | null>(null);
   const [slotsTarget, setSlotsTarget] = useState<{
     studioId: string;
     roomId: string;
@@ -216,14 +217,10 @@ export default function OwnerStudiosPage() {
               Studio Owner Console
             </span>
           </div>
-          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#F9F8F6]">
-            My Studios{' '}
-            <span className="font-editorial italic font-normal text-[1.12em] text-[#F5F2EB]">
-              &amp; Rooms
-            </span>
-            <span className="text-[#F26716]">.</span>
+          <h1 className="text-3xl font-semibold tracking-[-0.03em] text-[#FAFAFA]">
+            My Studios &amp; Rooms
           </h1>
-          <p className="text-sm text-[#9E9AA0]">
+          <p className="text-sm text-[#A3A3A3]">
             Add studios, manage room rates, upload R2 photos, and control weekly off-days and
             unavailable hourly slots.
           </p>
@@ -234,14 +231,14 @@ export default function OwnerStudiosPage() {
             type="button"
             disabled={isFetching}
             onClick={() => void refetch()}
-            className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-white/12 bg-[#121216] hover:border-white/22 text-xs font-semibold text-[#F9F8F6] cursor-pointer"
+            className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-[#292929] bg-[#171717] hover:border-[#404040] text-xs font-semibold text-[#FAFAFA] cursor-pointer"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5 text-[#F26716]', isFetching && 'animate-spin')} />
+            <RefreshCw className={cn('h-3.5 w-3.5 text-[#FF6B2C]', isFetching && 'animate-spin')} />
             <span>Refresh</span>
           </button>
           <Link
             href="/dashboard/studios/new"
-            className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-xs font-semibold shadow-[0_10px_28px_-12px_rgba(242,103,22,0.85)] transition-colors"
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold transition-colors"
           >
             <Plus className="h-4 w-4" />
             <span>Add Studio / Room</span>
@@ -275,11 +272,11 @@ export default function OwnerStudiosPage() {
               accent: 'text-emerald-400 bg-emerald-500/12 border-emerald-500/25',
             },
             {
-              label: 'Admin Blocked',
-              value: stats.blockedRooms,
-              sub: stats.blockedRooms > 0 ? 'Requires admin review' : 'No blocked rooms',
-              icon: Ban,
-              accent: 'text-rose-400 bg-rose-500/12 border-rose-500/25',
+              label: 'Available Slots',
+              value: stats.availableSlots ?? 0,
+              sub: `${stats.upcomingBookings ?? 0} upcoming booking${stats.upcomingBookings === 1 ? '' : 's'}`,
+              icon: CalendarDays,
+              accent: 'text-[#FF6B2C] bg-[#FF6B2C]/14 border-[#FF6B2C]/30',
             },
           ].map((card) => {
             const Icon = card.icon;
@@ -430,14 +427,23 @@ export default function OwnerStudiosPage() {
                       onClick={() => setDetailsStudio(studio)}
                       className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-white/12 bg-white/[0.04] hover:border-white/25 text-xs font-medium text-[#E4E0D8] cursor-pointer"
                     >
-                      <Eye className="h-3.5 w-3.5 text-[#F26716]" />
+                      <Eye className="h-3.5 w-3.5 text-[#FF6B2C]" />
                       <span>Details ({studio.images.length})</span>
                     </button>
 
                     <button
                       type="button"
+                      onClick={() => setEditStudio(studio)}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-white/12 bg-white/[0.04] hover:border-white/25 text-xs font-medium text-[#E4E0D8] cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5 text-[#FF6B2C]" />
+                      <span>Edit Studio</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setRoomFormTarget({ studioId: studio.id, room: null })}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-[#F26716]/35 bg-[#F26716]/12 hover:bg-[#F26716]/22 text-xs font-semibold text-[#FFB07C] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-[#FF6B2C]/35 bg-[#FF6B2C]/12 hover:bg-[#FF6B2C]/22 text-xs font-semibold text-[#FFB07C] cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add Room</span>
@@ -465,8 +471,68 @@ export default function OwnerStudiosPage() {
                   </div>
                 </div>
 
-                {/* Rooms Table inside Studio */}
-                <div className="rounded-2xl border border-white/10 bg-[#0B0B0E] overflow-x-auto">
+                {/* Mobile Room Cards (< md) */}
+                <div className="grid gap-3 md:hidden">
+                  {studio.rooms.map((room) => (
+                    <div
+                      key={room.id}
+                      className="rounded-2xl border border-[#292929] bg-[#0D0D0D] p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-sm text-[#FAFAFA]">{room.name}</p>
+                          <p className="text-xs text-[#A3A3A3] mt-0.5">
+                            {formatBdtFromMinor(room.hourlyRate, room.currency)}/hr · Up to{' '}
+                            {room.capacity}
+                          </p>
+                        </div>
+                        <RoomStatusBadge
+                          isActive={room.isActive}
+                          isBlockedByAdmin={room.isBlockedByAdmin}
+                        />
+                      </div>
+                      <p className="text-[11px] text-[#A3A3A3]">
+                        {summarizeWeeklySchedule(room.availabilityRules)}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSlotsTarget({
+                              studioId: studio.id,
+                              roomId: room.id,
+                              roomName: room.name,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#292929] bg-[#171717] text-xs font-medium text-[#FAFAFA] cursor-pointer"
+                        >
+                          <CalendarDays className="h-3.5 w-3.5 text-[#FF6B2C]" />
+                          <span>Slots</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRoomFormTarget({ studioId: studio.id, room })}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#292929] bg-[#171717] text-xs text-[#D4D4D4] cursor-pointer"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={room.isBlockedByAdmin || updateRoomMutation.isPending}
+                          onClick={() => handleToggleRoomActive(studio.id, room)}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#292929] bg-[#171717] text-xs text-[#D4D4D4] disabled:opacity-40 cursor-pointer"
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          <span>{room.isActive ? 'Pause' : 'Activate'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Rooms Table inside Studio */}
+                <div className="hidden md:block rounded-2xl border border-white/10 bg-[#0B0B0E] overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-white/[0.08] text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7E7B85]">
@@ -615,6 +681,16 @@ export default function OwnerStudiosPage() {
         studio={detailsStudio}
         open={Boolean(detailsStudio)}
         onClose={() => setDetailsStudio(null)}
+      />
+
+      {/* Edit Studio Modal */}
+      <StudioEditModal
+        key={editStudio?.id ?? 'studio-edit-closed'}
+        studio={editStudio}
+        open={Boolean(editStudio)}
+        onOpenChange={(open) => {
+          if (!open) setEditStudio(null);
+        }}
       />
 
       {/* Add / Edit Room Modal */}

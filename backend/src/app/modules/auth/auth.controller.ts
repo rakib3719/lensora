@@ -13,6 +13,7 @@ import {
 import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import {
+  changeUserPassword,
   getCurrentUserProfile,
   handleGoogleOAuthCallback,
   loginUser,
@@ -20,11 +21,19 @@ import {
   logoutUser,
   refreshUserSession,
   registerUser,
+  requestPasswordReset,
   resendVerificationEmail,
+  resetPasswordWithToken,
   startGoogleOAuth,
   verifyEmailToken
 } from './auth.service';
-import type { LoginInput, RegisterInput } from './auth.validation';
+import type {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput
+} from './auth.validation';
 
 const extractSessionMeta = (req: Request) => ({
   userAgent: req.get('user-agent'),
@@ -209,10 +218,64 @@ export const googleAuthCallback = catchAsync(async (req: Request, res: Response)
     );
   } catch (error: unknown) {
     clearAuthCookies(res);
-    if (error instanceof AppError && error.statusCode === 403) {
-      res.redirect(302, `${config.app.clientUrl}/login?error=account_blocked`);
-      return;
+    let errorCode = 'google_auth_failed';
+    if (error instanceof AppError) {
+      if (error.statusCode === 403 && /blocked/i.test(error.message)) {
+        errorCode = 'account_blocked';
+      } else if (error.statusCode === 403) {
+        errorCode = 'google_email_unverified';
+      } else if (error.statusCode === 503) {
+        errorCode = 'google_not_configured';
+      }
     }
-    throw error;
+    res.redirect(302, `${config.app.clientUrl}/login?error=${encodeURIComponent(errorCode)}`);
   }
+});
+
+export const changePassword = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) {
+    throw new AppError(401, 'Authentication required.');
+  }
+
+  const result = await changeUserPassword(
+    req.user.userId,
+    req.body as ChangePasswordInput,
+    extractSessionMeta(req)
+  );
+
+  setAuthCookies(res, result.refreshToken, result.refreshMaxAgeMs);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Password updated and other sessions revoked.',
+    data: {
+      accessToken: result.accessToken,
+      expiresIn: result.accessExpiresIn,
+      user: result.user
+    }
+  });
+});
+
+export const forgotPassword = catchAsync(async (req: Request, res: Response) => {
+  const { email } = req.body as ForgotPasswordInput;
+  const result = await requestPasswordReset(email);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'If an account matches that email, a password reset link has been sent.',
+    data: result
+  });
+});
+
+export const resetPassword = catchAsync(async (req: Request, res: Response) => {
+  await resetPasswordWithToken(req.body as ResetPasswordInput);
+
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Password reset successfully. Please sign in with your new password.',
+    data: null
+  });
 });

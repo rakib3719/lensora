@@ -16,6 +16,28 @@ const studioImageItemSchema = z.object({
   sortOrder: z.number().int().min(0).max(50).optional()
 });
 
+export const equipmentItemSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Equipment name must be at least 2 characters.')
+    .max(120, 'Equipment name must be at most 120 characters.'),
+  description: z.string().trim().max(500).optional(),
+  price: z.coerce
+    .number()
+    .int('Equipment price must be an integer in minor units (paisa).')
+    .min(0, 'Equipment price cannot be negative.')
+    .max(100000000),
+  pricingType: z.enum(['PER_HOUR', 'PER_SESSION']),
+  availableQuantity: z.coerce
+    .number()
+    .int()
+    .min(1, 'Quantity must be at least 1.')
+    .max(100)
+    .default(1),
+  isActive: z.boolean().default(true)
+});
+
 const blockedDateSlotSchema = z.object({
   date: z.string().regex(DATE_REGEX, 'Date must be YYYY-MM-DD.'),
   hours: z.array(hourStringSchema).min(1).max(24)
@@ -79,6 +101,8 @@ export const createOwnerStudioSchema = z.object({
       status: z.enum(['DRAFT', 'PENDING']).default('PENDING'),
       coverImage: z.string().url('Invalid cover image URL.').nullable().optional(),
       images: z.array(studioImageItemSchema).max(10).default([]),
+      facilityIds: z.array(z.string().uuid('Invalid facility ID.')).max(30).default([]),
+      equipment: z.array(equipmentItemSchema).max(30).default([]),
       room: roomInputSchema
     })
     .strict()
@@ -104,7 +128,8 @@ export const updateOwnerStudioSchema = z.object({
       status: z.enum(['DRAFT', 'PENDING']).optional(),
       isActive: z.boolean().optional(),
       coverImage: z.string().url('Invalid cover image URL.').nullable().optional(),
-      images: z.array(studioImageItemSchema).max(10).optional()
+      images: z.array(studioImageItemSchema).max(10).optional(),
+      facilityIds: z.array(z.string().uuid('Invalid facility ID.')).max(30).optional()
     })
     .strict()
 });
@@ -177,6 +202,66 @@ export const updateRoomSlotsSchema = z.object({
     .strict()
 });
 
+export const createRoomSlotsSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.'),
+    roomId: z.string().uuid('Invalid room ID.')
+  }),
+  body: z
+    .object({
+      date: z.string().regex(DATE_REGEX, 'Date must be YYYY-MM-DD.'),
+      hours: z
+        .array(hourStringSchema)
+        .min(1, 'Select at least one hour.')
+        .max(24)
+        .transform((list) => Array.from(new Set(list)).sort()),
+      status: z.enum(['AVAILABLE', 'BLOCKED']).default('AVAILABLE')
+    })
+    .strict()
+});
+
+export const deleteRoomSlotsSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.'),
+    roomId: z.string().uuid('Invalid room ID.')
+  }),
+  body: z
+    .object({
+      slotIds: z
+        .array(z.string().uuid('Invalid slot ID.'))
+        .min(1, 'Select at least one slot to delete.')
+        .max(100)
+    })
+    .strict()
+});
+
+export const createEquipmentSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.')
+  }),
+  body: equipmentItemSchema.strict()
+});
+
+export const updateEquipmentSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.'),
+    equipmentId: z.string().uuid('Invalid equipment ID.')
+  }),
+  body: equipmentItemSchema
+    .extend({
+      description: z.union([z.string().trim().max(500), z.null()]).optional()
+    })
+    .partial()
+    .strict()
+});
+
+export const equipmentIdParamsSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.'),
+    equipmentId: z.string().uuid('Invalid equipment ID.')
+  })
+});
+
 export const listOwnerStudiosSchema = z.object({
   query: z.object({
     searchTerm: z.string().trim().max(100).optional(),
@@ -242,5 +327,8 @@ export type CreateOwnerStudioInput = z.infer<typeof createOwnerStudioSchema>['bo
 export type UpdateOwnerStudioInput = z.infer<typeof updateOwnerStudioSchema>['body'];
 export type CreateRoomInput = z.infer<typeof createRoomSchema>['body'];
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>['body'];
+export type CreateRoomSlotsInput = z.infer<typeof createRoomSlotsSchema>['body'];
+export type CreateEquipmentInput = z.infer<typeof createEquipmentSchema>['body'];
+export type UpdateEquipmentInput = z.infer<typeof updateEquipmentSchema>['body'];
 export type ListOwnerStudiosQuery = z.infer<typeof listOwnerStudiosSchema>['query'];
 export type ListAdminStudiosQuery = z.infer<typeof listAdminStudiosSchema>['query'];

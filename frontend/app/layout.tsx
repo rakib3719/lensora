@@ -1,18 +1,23 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono, Instrument_Serif } from 'next/font/google';
+import { Instrument_Serif, Inter, JetBrains_Mono, Manrope } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
 import { QueryProvider } from '@/components/query-provider';
 import { Toaster } from 'sonner';
 import { constructMetadata } from '@/lib/metadata';
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
+const interSans = Inter({
+  variable: '--font-inter',
   subsets: ['latin'],
 });
 
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
+const manropeHeading = Manrope({
+  variable: '--font-manrope',
+  subsets: ['latin'],
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  variable: '--font-mono-code',
   subsets: ['latin'],
 });
 
@@ -37,14 +42,14 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} h-full antialiased`}
+      className={`${interSans.variable} ${manropeHeading.variable} ${jetbrainsMono.variable} ${instrumentSerif.variable} h-full antialiased dark`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col">
-        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
+      <body className="min-h-full flex flex-col bg-[#0D0D0D] text-[#FAFAFA]">
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} disableTransitionOnChange>
           <QueryProvider>
             {children}
-            <Toaster position="top-right" richColors />
+            <Toaster position="top-right" richColors theme="dark" />
           </QueryProvider>
         </ThemeProvider>
       </body>

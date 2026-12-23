@@ -3,24 +3,34 @@ import { Router } from 'express';
 import { requireApprovedOwner, verifyAuth, verifyStudioOwner } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
 import {
+  addEquipment,
   addRoom,
+  addRoomSlots,
   createStudio,
   deleteStudio,
+  editEquipment,
   editRoom,
   getOwnerStudio,
   getOwnerStudios,
   listRoomSlots,
   patchRoomSlots,
+  removeEquipment,
   removeRoom,
+  removeRoomSlots,
   updateStudio
 } from './studios.controller';
 import {
+  createEquipmentSchema,
   createOwnerStudioSchema,
   createRoomSchema,
+  createRoomSlotsSchema,
+  deleteRoomSlotsSchema,
+  equipmentIdParamsSchema,
   getRoomSlotsSchema,
   listOwnerStudiosSchema,
   roomIdParamsSchema,
   studioIdParamSchema,
+  updateEquipmentSchema,
   updateOwnerStudioSchema,
   updateRoomSchema,
   updateRoomSlotsSchema
@@ -36,6 +46,22 @@ ownerStudiosRouter.get('/:studioId', validateRequest(studioIdParamSchema), getOw
 ownerStudiosRouter.patch('/:studioId', validateRequest(updateOwnerStudioSchema), updateStudio);
 ownerStudiosRouter.delete('/:studioId', validateRequest(studioIdParamSchema), deleteStudio);
 
+ownerStudiosRouter.post(
+  '/:studioId/equipment',
+  validateRequest(createEquipmentSchema),
+  addEquipment
+);
+ownerStudiosRouter.patch(
+  '/:studioId/equipment/:equipmentId',
+  validateRequest(updateEquipmentSchema),
+  editEquipment
+);
+ownerStudiosRouter.delete(
+  '/:studioId/equipment/:equipmentId',
+  validateRequest(equipmentIdParamsSchema),
+  removeEquipment
+);
+
 ownerStudiosRouter.post('/:studioId/rooms', validateRequest(createRoomSchema), addRoom);
 ownerStudiosRouter.patch('/:studioId/rooms/:roomId', validateRequest(updateRoomSchema), editRoom);
 ownerStudiosRouter.delete(
@@ -48,10 +74,20 @@ ownerStudiosRouter.get(
   validateRequest(getRoomSlotsSchema),
   listRoomSlots
 );
+ownerStudiosRouter.post(
+  '/:studioId/rooms/:roomId/slots',
+  validateRequest(createRoomSlotsSchema),
+  addRoomSlots
+);
 ownerStudiosRouter.patch(
   '/:studioId/rooms/:roomId/slots',
   validateRequest(updateRoomSlotsSchema),
   patchRoomSlots
+);
+ownerStudiosRouter.delete(
+  '/:studioId/rooms/:roomId/slots',
+  validateRequest(deleteRoomSlotsSchema),
+  removeRoomSlots
 );
 
 export default ownerStudiosRouter;

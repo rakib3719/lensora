@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  PlusSquare,
   Shield,
   UserCircle,
   Users,
@@ -24,7 +25,7 @@ import { useAppStore } from '@/store/use-app-store';
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { sidebarOpen, setSidebarOpen } = useAppStore();
+  const { mobileSidebarOpen, desktopSidebarCollapsed, setMobileSidebarOpen } = useAppStore();
   const { data: user } = useCurrentUser();
   const logoutMutation = useLogout();
 
@@ -35,6 +36,13 @@ export function Sidebar() {
       href: '/dashboard/studios',
       icon: Building2,
       visible: user?.role === 'STUDIO_OWNER',
+    },
+    {
+      name: 'List New Studio',
+      href: '/dashboard/studios/new',
+      icon: PlusSquare,
+      visible:
+        user?.role === 'STUDIO_OWNER' && user.ownerProfile?.verificationStatus === 'APPROVED',
     },
     {
       name: 'User Management',
@@ -48,7 +56,7 @@ export function Sidebar() {
       icon: Building2,
       visible: user?.role === 'ADMIN',
     },
-    { name: 'Profile', href: '/dashboard/profile', icon: UserCircle, visible: true },
+    { name: 'Profile & Security', href: '/dashboard/profile', icon: UserCircle, visible: true },
   ].filter((item) => item.visible);
 
   const RoleIcon =
@@ -72,34 +80,41 @@ export function Sidebar() {
     }
   };
 
-  if (!sidebarOpen) return null;
-
   return (
     <>
-      <div
-        className="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs lg:hidden"
-        onClick={() => setSidebarOpen(false)}
-        aria-hidden="true"
-      />
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-      <aside className="fixed lg:static inset-y-0 left-0 z-50 w-[260px] shrink-0 flex flex-col border-r border-white/10 bg-[#0C0C0F]/95 backdrop-blur-xl h-full">
-        <div className="h-16 flex items-center justify-between px-6 border-b border-white/10">
+      <aside
+        aria-label="Workspace navigation"
+        className={cn(
+          'fixed lg:static inset-y-0 left-0 z-50 w-[264px] shrink-0 flex flex-col border-r border-[#292929] bg-[#111111] h-full transition-transform duration-200 ease-out',
+          mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+          desktopSidebarCollapsed && 'lg:hidden'
+        )}
+      >
+        <div className="h-16 flex items-center justify-between px-6 border-b border-[#292929]">
           <LensoraLogo href="/dashboard" size="sm" />
           <button
             type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Close sidebar"
-            className="lg:hidden p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 cursor-pointer"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1.5 rounded-lg text-[#A3A3A3] hover:text-[#FAFAFA] hover:bg-white/5 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="px-4 pt-5 pb-2">
-          <div className="rounded-2xl border border-white/10 bg-[#121216] p-3.5 space-y-1.5">
+          <div className="rounded-xl border border-[#292929] bg-[#171717] p-3.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.15em] text-[#C8C4BC]">
-                <RoleIcon className="h-3.5 w-3.5 text-[#F26716]" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#D4D4D4]">
+                <RoleIcon className="h-3.5 w-3.5 text-[#FF6B2C]" />
                 {roleLabel}
               </span>
               {user?.isEmailVerified ? (
@@ -113,39 +128,42 @@ export function Sidebar() {
                 </span>
               )}
             </div>
-            <p className="text-xs text-[#8E8B94] truncate">{user?.email || 'Loading account...'}</p>
+            <p className="text-xs text-[#A3A3A3] truncate">{user?.email}</p>
           </div>
         </div>
 
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
-          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#71717A]">
+          <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#737373]">
             Workspace
           </p>
           {navItems.map((item) => {
             const isActive =
               item.href === '/dashboard'
                 ? pathname === '/dashboard'
-                : pathname.startsWith(item.href);
+                : item.href === '/dashboard/studios'
+                  ? pathname === '/dashboard/studios'
+                  : pathname.startsWith(item.href);
             const Icon = item.icon;
             return (
               <Link
-                key={item.name}
+                key={item.href}
                 href={item.href}
+                onClick={() => setMobileSidebarOpen(false)}
                 className={cn(
-                  'flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150',
+                  'flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150',
                   isActive
-                    ? 'bg-[#F26716]/14 text-[#F9F8F6] border border-[#F26716]/40 shadow-[0_0_24px_-12px_rgba(242,103,22,0.6)]'
-                    : 'text-[#A1A1AA] hover:text-[#F9F8F6] hover:bg-white/[0.04] border border-transparent'
+                    ? 'bg-[#FF6B2C]/14 text-[#FAFAFA] border border-[#FF6B2C]/45'
+                    : 'text-[#A3A3A3] hover:text-[#FAFAFA] hover:bg-[#1C1C1C] border border-transparent'
                 )}
               >
-                <Icon className={cn('w-4 h-4 shrink-0', isActive ? 'text-[#F26716]' : '')} />
+                <Icon className={cn('w-4 h-4 shrink-0', isActive ? 'text-[#FF6B2C]' : '')} />
                 <span>{item.name}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10 space-y-3">
+        <div className="p-4 border-t border-[#292929] space-y-3">
           <button
             type="button"
             onClick={handleLogout}
@@ -157,9 +175,9 @@ export function Sidebar() {
             ) : (
               <LogOut className="w-4 h-4" />
             )}
-            <span>{logoutMutation.isPending ? 'Logging out...' : 'Log out'}</span>
+            <span>{logoutMutation.isPending ? 'Signing out...' : 'Sign out'}</span>
           </button>
-          <p className="text-[11px] text-center text-[#71717A]">Lensora Dhaka • Asia/Dhaka</p>
+          <p className="text-[11px] text-center text-[#737373]">Lensora Dhaka • Asia/Dhaka</p>
         </div>
       </aside>
     </>

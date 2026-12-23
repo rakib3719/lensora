@@ -7,7 +7,7 @@ import supertest from 'supertest';
 import app from '../../../app';
 import * as prismaLib from '../../../lib/prisma';
 import * as configModule from '../../config';
-import { AUTH_COOKIES } from '../../constants';
+import { AUTH_COOKIES, JWT_AUDIENCE, JWT_ISSUER } from '../../constants';
 import type { IOwnerProfileSummary, UserRole, UserStatus } from '../../interfaces/auth.interface';
 import * as emailUtils from '../../utils/email';
 import { googleOAuthProvider } from './google-oauth.provider';
@@ -200,6 +200,9 @@ const createInMemoryPrisma = () => {
             ...existing,
             ...(data.role !== undefined ? { role: data.role as UserRole } : {}),
             ...(data.status !== undefined ? { status: data.status as UserStatus } : {}),
+            ...(data.passwordHash !== undefined
+              ? { passwordHash: data.passwordHash as string | null }
+              : {}),
             ...(data.emailVerifiedAt !== undefined
               ? { emailVerifiedAt: data.emailVerifiedAt as Date | null }
               : {}),
@@ -547,7 +550,7 @@ describe('Lensora Auth, JWT, RBAC & Google OAuth API', () => {
         type: 'access'
       },
       TEST_ACCESS_SECRET,
-      { expiresIn: -10, algorithm: 'HS256' }
+      { expiresIn: -10, algorithm: 'HS256', issuer: JWT_ISSUER, audience: JWT_AUDIENCE }
     );
 
     const res = await supertest(app)
@@ -721,15 +724,19 @@ describe('Lensora Auth, JWT, RBAC & Google OAuth API', () => {
     expect(startRes.status).toBe(302);
     const googleRedirect = new URL(startRes.headers.location);
     expect(googleRedirect.origin).toBe('https://accounts.google.com');
+    expect(googleRedirect.searchParams.get('redirect_uri')).toBe(
+      'http://localhost:5000/api/v1/auth/google/callback'
+    );
     const state = googleRedirect.searchParams.get('state')!;
     const oauthCookie = extractCookie(startRes.headers['set-cookie'], AUTH_COOKIES.OAUTH_CONTEXT)!;
     expect(oauthCookie).toBeTruthy();
 
-    // Tampered / missing OAuth cookie rejected (CSRF protection)
+    // Tampered / missing OAuth cookie rejected via clean redirect (no raw JSON error)
     const csrfFail = await supertest(app).get(
       `/api/v1/auth/google/callback?code=abc&state=${state}`
     );
-    expect(csrfFail.status).toBe(400);
+    expect(csrfFail.status).toBe(302);
+    expect(csrfFail.headers.location).toBe('http://localhost:3000/login?error=google_auth_failed');
 
     // Valid callback creates STUDIO_OWNER with verified email & pending owner profile, no token in URL
     jest.spyOn(googleOAuthProvider, 'exchangeGoogleCodeAndVerifyIdentity').mockResolvedValueOnce({
@@ -800,5 +807,99 @@ describe('Lensora Auth, JWT, RBAC & Google OAuth API', () => {
     expect(linkedSession.status).toBe(200);
     expect(linkedSession.body.data.user.role).toBe('CREATOR');
     expect(linkedSession.body.data.user.isEmailVerified).toBe(true);
+  });
+
+  it('supports change-password, single-use forgot/reset-password, revokes prior sessions, and blocks cross-origin CSRF refresh', async () => {
+    let lastResetUrl: string | null = null;
+    jest.spyOn(emailUtils, 'sendPasswordResetEmail').mockImplementation(async (params) => {
+      lastResetUrl = params.resetUrl;
+      return { sent: true };
+    });
+    jest
+      .spyOn(emailUtils, 'sendPasswordChangedNotificationEmail')
+      .mockResolvedValue({ sent: true });
+
+    const signup = await supertest(app).post('/api/v1/auth/register').send({
+      fullName: 'Tariq Password',
+      email: 'tariq.pw@lensora.test',
+      password: 'Password123',
+      role: 'CREATOR'
+    });
+    const accessToken = signup.body.data.accessToken as string;
+    const oldCookie = extractCookie(signup.headers['set-cookie'], AUTH_COOKIES.REFRESH_TOKEN)!;
+
+    // Cross-origin CSRF attempt on /refresh is rejected
+    const csrfRefresh = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Origin', 'https://evil.example.com')
+      .set('Cookie', [oldCookie]);
+    expect(csrfRefresh.status).toBe(403);
+
+    // Wrong current password rejected
+    const wrongCurrent = await supertest(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ currentPassword: 'WrongPassword1', newPassword: 'NewPassword123' });
+    expect(wrongCurrent.status).toBe(401);
+
+    // Valid change-password revokes old refresh cookie and issues fresh cookie
+    const changeOk = await supertest(app)
+      .post('/api/v1/auth/change-password')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({ currentPassword: 'Password123', newPassword: 'NewPassword123' });
+    expect(changeOk.status).toBe(200);
+    const newCookie = extractCookie(changeOk.headers['set-cookie'], AUTH_COOKIES.REFRESH_TOKEN)!;
+    expect(newCookie).toBeTruthy();
+    expect(newCookie).not.toBe(oldCookie);
+
+    const oldRefreshAfterChange = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [oldCookie]);
+    expect(oldRefreshAfterChange.status).toBe(401);
+
+    // Forgot password emits single-use token
+    const forgotRes = await supertest(app)
+      .post('/api/v1/auth/forgot-password')
+      .send({ email: 'tariq.pw@lensora.test' });
+    expect(forgotRes.status).toBe(200);
+    expect(lastResetUrl).toContain('/forgot-password?token=');
+    const resetToken = new URL(lastResetUrl!).searchParams.get('token')!;
+
+    // Reset password succeeds once, revokes active session, and rejects replay
+    const resetOk = await supertest(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetToken, newPassword: 'FinalPassword123' });
+    expect(resetOk.status).toBe(200);
+
+    const refreshAfterReset = await supertest(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [newCookie]);
+    expect(refreshAfterReset.status).toBe(401);
+
+    const resetReplay = await supertest(app)
+      .post('/api/v1/auth/reset-password')
+      .send({ token: resetToken, newPassword: 'AnotherPassword123' });
+    expect(resetReplay.status).toBe(400);
+
+    // Login works with final password
+    const loginFinal = await supertest(app).post('/api/v1/auth/login').send({
+      email: 'tariq.pw@lensora.test',
+      password: 'FinalPassword123'
+    });
+    expect(loginFinal.status).toBe(200);
+  });
+
+  it('rejects a misconfigured GOOGLE_CALLBACK_URL that does not match /api/v1/auth/google/callback', () => {
+    const baseCfg = configModule.default;
+    expect(() =>
+      configModule.requireGoogleConfig({
+        ...baseCfg,
+        google: {
+          clientId: 'test-client-id',
+          clientSecret: 'test-client-secret',
+          callbackUrl: 'http://localhost:5000/api/auth/google/callback'
+        }
+      })
+    ).toThrow(/\/api\/v1\/auth\/google\/callback/);
   });
 });

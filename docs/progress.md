@@ -1,6 +1,6 @@
 # Lensora — Project Progress & Foundation Baseline
 
-Last updated: 2026-12-22 (Asia/Dhaka)
+Last updated: 2026-12-23 (Asia/Dhaka)
 
 ## 1. Repository & Workspace Baseline
 
@@ -126,35 +126,41 @@ Last updated: 2026-12-22 (Asia/Dhaka)
 
 ---
 
-## 6. Missing Setup, Gaps & Known Warnings
+## 6. Comprehensive Audit, Security Hardening, Studio/Slot Completeness & UI/UX Upgrade (Completed)
 
-1. **Supplemental PostgreSQL integrity constraints not yet applied in Neon:**
-   - `backend/prisma/migrations/20261222112238_init/migration.sql` contains only the Prisma-generated tables/indexes/FKs and does **not** include `backend/prisma/sql/integrity-constraints.sql`.
-   - Read-only check confirmed `btree_gist` extension, `CHECK` constraints, `EXCLUDE USING gist` overlap exclusions (`slots`, active `bookings`), and `payments_one_paid_per_booking_uidx` are **not present** in Neon yet.
-   - Because `20261222112238_init` is already applied, do **not** edit that historical migration; add a new additive migration before implementing slot/booking/payment mutations.
-2. **Auth & Provider Environment Setup in `backend/.env`:**
-   - Set `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` (32+ char random secrets) and `ADMIN_EMAIL` / `ADMIN_PASSWORD`, then run `npm run db:seed` to create the seeded `ADMIN` user + 6 default Dhaka categories.
-   - Set `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` (callback URI: `http://localhost:5000/api/v1/auth/google/callback`) to test live Google login.
-   - Set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASS` (Google App Password), and `EMAIL_FROM` to enable live verification emails.
-3. **Frontend local environment & Next.js middleware note:**
-   - Ensure `frontend/.env.local` has `NEXT_PUBLIC_API_URL=http://localhost:5000/api/v1` (copied from `frontend/.env.example`).
-   - Next.js `16.2.10` emits a deprecation warning on `frontend/middleware.ts` (`middleware` → `proxy` convention).
-4. **`pg-connection-string` SSL mode warning:**
+- **Database Integrity Constraints Applied (`20261223094500_add_integrity_constraints`):**
+  - Applied `backend/prisma/sql/integrity-constraints.sql` to Neon PostgreSQL via additive migration (`4` migrations applied, `db:status` up to date): `btree_gist`, room/equipment/availability/slot/booking/payment/review `CHECK` constraints, `EXCLUDE USING gist` overlap exclusions on `slots` and active `bookings`, and `payments_one_paid_per_booking_uidx`.
+- **Auth & Session Hardening:**
+  - Enforced `JWT_ISSUER` (`lensora-api`) and `JWT_AUDIENCE` (`lensora-client`) across access, refresh, OAuth state, and password reset tokens.
+  - Added `POST /api/v1/auth/change-password`, `POST /api/v1/auth/forgot-password`, and `POST /api/v1/auth/reset-password` with single-use hash-fingerprinted tokens, `AuditLog` entries, email notifications, and refresh-session revocation.
+  - Added Origin/Referer CSRF verification (`verifyCookieRequestOrigin`) on `/auth/refresh` and `/auth/logout`, environment-aware `SameSite`/`Secure` cookie settings, split rate limiters, and clean OAuth callback error redirects.
+  - Added `DashboardAuthGuard` in `frontend/` to eliminate auth flicker/unauthenticated dashboard flashes, purged all private query caches (`admin`, `owner`, `profile`, `bookings`, `payments`, `favourites`) on logout/account switch, and cleared client session flag cookie on failed refresh/logout.
+- **Studio Facilities, Equipment & Slot Management Completeness:**
+  - Seeded 10 Dhaka studio facilities (`npm run db:seed`), exposed `GET /api/v1/facilities`, wired `facilities` & `equipment` into studio creation/editing, and added dedicated `POST/PATCH/DELETE /api/v1/owner/studios/:studioId/equipment` endpoints.
+  - Fixed past-hour slot generation in `dhakaTime.ts`, protected `BookingSlot` history during schedule regeneration, added `POST` & `DELETE /api/v1/owner/studios/:studioId/rooms/:roomId/slots`, and enhanced `listOwnerStudios` stats with real `availableSlots` and `upcomingBookings`.
+- **UI/UX Redesign & Starter Template Cleanup:**
+  - Aligned `app/layout.tsx` and `globals.css` with Manrope, Inter, Instrument Serif, and Lensora dark tokens (`#0D0D0D`, `#171717`, `#292929`, `#FF6B2C`, `#FAFAFA`, `#A3A3A3`).
+  - Redesigned `frontend/app/page.tsx` to match `docs/lensora/homepage.png`, replaced fake mock `forgot-password/page.tsx`, wired Change Password in `dashboard/profile/page.tsx`, removed unused `mock-users.ts` & `users/columns.tsx`, fixed mobile sidebar drawer default state, added `StudioEditModal`, upgraded `/dashboard/studios/new` to 7 sections with drag-and-drop R2 uploads and `beforeunload` protection, and upgraded `RoomSlotsModal` with 5-state visual indicators (`Available`, `Booked`, `Temporarily held`, `Blocked`, `Unavailable`).
+- **See Also:** [audit-report.md](audit-report.md), [handover.md](handover.md), and [authentication.md](architecture/authentication.md).
+
+---
+
+## 7. Remaining Setup & Known Warnings
+
+1. **Stripe Sandbox Credentials (`backend/.env`):**
+   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` remain unset until the Creator Hold & Stripe Checkout vertical slice is implemented.
+2. **Next.js `middleware.ts` deprecation warning:**
+   - Next.js `16.2.10` logs a non-blocking deprecation warning suggesting `proxy.ts` instead of `middleware.ts`.
+3. **`pg-connection-string` SSL mode warning:**
    - `pg` logs a future-v9 warning when `DATABASE_URL` uses `sslmode=require` without `uselibpqcompat=true` or `sslmode=verify-full`. Non-blocking today.
 
 ---
 
-## 7. Exact Next Command
+## 8. Exact Next Command
 
-Verify both backend (live Neon DB + 3 applied migrations + R2) and frontend before moving to the public Discovery & Creator Booking slice:
+Verify both backend and frontend before starting the Public Studio Discovery & Creator Hold/Stripe Checkout slice:
 
 ```bash
 cd backend && npm run check && npm test && npm run build
 cd frontend && npm run check && npm run build
-```
-
-Before implementing Creator slot holds, bookings, and Stripe payments, also add the supplemental PostgreSQL integrity constraints (`btree_gist` + overlap exclusions) as a new additive migration:
-
-```bash
-cd backend && npx prisma migrate dev --create-only --name add_integrity_constraints
 ```

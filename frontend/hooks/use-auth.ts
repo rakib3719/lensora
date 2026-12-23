@@ -7,15 +7,27 @@ import { getAccessToken } from '@/lib/auth-token';
 import { authService } from '@/services/auth.service';
 import type {
   AuthUser,
+  ChangePasswordPayload,
+  ForgotPasswordPayload,
   GoogleAuthOptions,
   LoginPayload,
   RegisterPayload,
+  ResetPasswordPayload,
   VerifyEmailPayload,
 } from '@/types/auth';
 
 export const authQueryKeys = {
   all: ['auth'] as const,
   me: () => [...authQueryKeys.all, 'me'] as const,
+};
+
+const clearPrivateQueryCaches = (queryClient: ReturnType<typeof useQueryClient>) => {
+  queryClient.removeQueries({ queryKey: ['admin'] });
+  queryClient.removeQueries({ queryKey: ['owner'] });
+  queryClient.removeQueries({ queryKey: ['profile'] });
+  queryClient.removeQueries({ queryKey: ['bookings'] });
+  queryClient.removeQueries({ queryKey: ['payments'] });
+  queryClient.removeQueries({ queryKey: ['favourites'] });
 };
 
 export function useCurrentUser(options?: { enabled?: boolean }) {
@@ -44,6 +56,7 @@ export function useRegister() {
   return useMutation({
     mutationFn: (payload: RegisterPayload) => authService.register(payload),
     onSuccess: (session) => {
+      clearPrivateQueryCaches(queryClient);
       queryClient.setQueryData(authQueryKeys.me(), session.user);
     },
   });
@@ -55,6 +68,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: (payload: LoginPayload) => authService.login(payload),
     onSuccess: (session) => {
+      clearPrivateQueryCaches(queryClient);
       queryClient.setQueryData(authQueryKeys.me(), session.user);
     },
   });
@@ -70,6 +84,7 @@ export function useRefreshSession() {
     },
     onError: () => {
       queryClient.setQueryData(authQueryKeys.me(), null);
+      clearPrivateQueryCaches(queryClient);
     },
   });
 }
@@ -82,7 +97,7 @@ export function useLogout() {
     onSettled: async () => {
       await queryClient.cancelQueries();
       queryClient.setQueryData(authQueryKeys.me(), null);
-      queryClient.removeQueries({ queryKey: ['admin'] });
+      clearPrivateQueryCaches(queryClient);
     },
   });
 }
@@ -95,8 +110,31 @@ export function useLogoutAll() {
     onSettled: async () => {
       await queryClient.cancelQueries();
       queryClient.setQueryData(authQueryKeys.me(), null);
-      queryClient.removeQueries({ queryKey: ['admin'] });
+      clearPrivateQueryCaches(queryClient);
     },
+  });
+}
+
+export function useChangePassword() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: ChangePasswordPayload) => authService.changePassword(payload),
+    onSuccess: (session) => {
+      queryClient.setQueryData(authQueryKeys.me(), session.user);
+    },
+  });
+}
+
+export function useForgotPassword() {
+  return useMutation({
+    mutationFn: (payload: ForgotPasswordPayload) => authService.forgotPassword(payload),
+  });
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: (payload: ResetPasswordPayload) => authService.resetPassword(payload),
   });
 }
 

@@ -4,15 +4,20 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { studiosService } from '@/services/studios.service';
 import type {
+  CreateEquipmentPayload,
   CreateRoomPayload,
+  CreateRoomSlotsPayload,
   CreateStudioPayload,
+  DeleteRoomSlotsPayload,
   StudioStatus,
+  UpdateEquipmentPayload,
   UpdateRoomPayload,
   UpdateStudioPayload,
 } from '@/types/studio';
 
 export const studioQueryKeys = {
   categories: ['categories'] as const,
+  facilities: ['facilities'] as const,
   ownerAll: ['owner', 'studios'] as const,
   ownerList: (params?: Record<string, unknown>) =>
     [...studioQueryKeys.ownerAll, 'list', params] as const,
@@ -27,7 +32,15 @@ export const studioQueryKeys = {
 export function useStudioCategories() {
   return useQuery({
     queryKey: studioQueryKeys.categories,
-    queryFn: () => studiosService.listCategories(),
+    queryFn: ({ signal }) => studiosService.listCategories(signal),
+    staleTime: 10 * 60 * 1000,
+  });
+}
+
+export function useStudioFacilities() {
+  return useQuery({
+    queryKey: studioQueryKeys.facilities,
+    queryFn: ({ signal }) => studiosService.listFacilities(signal),
     staleTime: 10 * 60 * 1000,
   });
 }
@@ -173,6 +186,89 @@ export function useUpdateOwnerRoomSlots() {
       void queryClient.invalidateQueries({
         queryKey: [...studioQueryKeys.ownerAll, vars.studioId, 'rooms', vars.roomId, 'slots'],
       });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
+  });
+}
+
+export function useCreateOwnerRoomSlots() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      studioId,
+      roomId,
+      payload,
+    }: {
+      studioId: string;
+      roomId: string;
+      payload: CreateRoomSlotsPayload;
+    }) => studiosService.createOwnerRoomSlots(studioId, roomId, payload),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...studioQueryKeys.ownerAll, vars.studioId, 'rooms', vars.roomId, 'slots'],
+      });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
+  });
+}
+
+export function useDeleteOwnerRoomSlots() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      studioId,
+      roomId,
+      payload,
+    }: {
+      studioId: string;
+      roomId: string;
+      payload: DeleteRoomSlotsPayload;
+    }) => studiosService.deleteOwnerRoomSlots(studioId, roomId, payload),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...studioQueryKeys.ownerAll, vars.studioId, 'rooms', vars.roomId, 'slots'],
+      });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
+  });
+}
+
+export function useCreateOwnerEquipment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ studioId, payload }: { studioId: string; payload: CreateEquipmentPayload }) =>
+      studiosService.createOwnerEquipment(studioId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
+  });
+}
+
+export function useUpdateOwnerEquipment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      studioId,
+      equipmentId,
+      payload,
+    }: {
+      studioId: string;
+      equipmentId: string;
+      payload: UpdateEquipmentPayload;
+    }) => studiosService.updateOwnerEquipment(studioId, equipmentId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
+  });
+}
+
+export function useDeleteOwnerEquipment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ studioId, equipmentId }: { studioId: string; equipmentId: string }) =>
+      studiosService.deleteOwnerEquipment(studioId, equipmentId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
     },
   });
 }

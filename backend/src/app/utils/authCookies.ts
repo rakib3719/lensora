@@ -1,14 +1,71 @@
-import type { CookieOptions, Response } from 'express';
+import type { CookieOptions, RequestHandler, Response } from 'express';
 
 import config from '../config';
 import { API_PREFIX, AUTH_COOKIES, OAUTH_STATE_TTL_SECONDS } from '../constants';
+import AppError from '../errors/AppError';
 
 const isProduction = (): boolean => config.app.nodeEnv === 'production';
 
-const baseCookieOptions = (): CookieOptions => ({
-  sameSite: 'lax',
-  secure: isProduction()
-});
+const isCrossOriginHttps = (): boolean => {
+  if (!isProduction()) {
+    return false;
+  }
+  try {
+    const clientUrl = new URL(config.app.clientUrl);
+    const apiUrl = new URL(config.app.baseUrl);
+    return (
+      clientUrl.protocol === 'https:' &&
+      apiUrl.protocol === 'https:' &&
+      clientUrl.hostname !== apiUrl.hostname
+    );
+  } catch {
+    return false;
+  }
+};
+
+const baseCookieOptions = (): CookieOptions => {
+  const crossSite = isCrossOriginHttps();
+  return {
+    sameSite: crossSite ? 'none' : 'lax',
+    secure: isProduction() || crossSite
+  };
+};
+
+/**
+ * Verifies Origin / Referer on cookie-authenticated POST endpoints (refresh/logout)
+ * to defend against cross-site request forgery when browser origin headers are present.
+ */
+export const verifyCookieRequestOrigin: RequestHandler = (req, _res, next) => {
+  if (config.app.corsOrigins.includes('*')) {
+    next();
+    return;
+  }
+
+  const originHeader = req.get('origin');
+  const refererHeader = req.get('referer');
+
+  let requestOrigin: string | null = null;
+  if (originHeader) {
+    requestOrigin = originHeader;
+  } else if (refererHeader) {
+    try {
+      requestOrigin = new URL(refererHeader).origin;
+    } catch {
+      next(new AppError(403, 'Forbidden: malformed request referer.'));
+      return;
+    }
+  }
+
+  if (requestOrigin) {
+    const allowed = new Set([...config.app.corsOrigins, config.app.clientUrl, config.app.baseUrl]);
+    if (!allowed.has(requestOrigin)) {
+      next(new AppError(403, 'Forbidden: request origin is not permitted.'));
+      return;
+    }
+  }
+
+  next();
+};
 
 export const setAuthCookies = (
   res: Response,

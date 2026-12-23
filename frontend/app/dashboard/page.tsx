@@ -4,10 +4,14 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Building2,
+  CalendarCheck2,
+  CalendarDays,
   Camera,
   Clock3,
+  DoorOpen,
   Loader2,
   Mail,
+  Plus,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -17,9 +21,11 @@ import {
 import Link from 'next/link';
 import { toast } from 'sonner';
 
+import { StudioStatusBadge } from '@/components/studios/studio-badges';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAdminUsers } from '@/hooks/use-admin-users';
 import { useCurrentUser, useResendVerificationEmail } from '@/hooks/use-auth';
+import { useOwnerStudios } from '@/hooks/use-studios';
 
 function StatCard({
   label,
@@ -53,9 +59,9 @@ function StatCard({
           <Icon className="h-4 w-4" />
         </span>
       </div>
-      <div>
-        <p className="text-3xl font-semibold tracking-tight text-[#F9F8F6]">{value}</p>
-        <p className="text-xs text-[#8E8B94] mt-1">{sublabel}</p>
+      <div className="min-w-0">
+        <p className="text-3xl font-semibold tracking-tight text-[#FAFAFA] truncate">{value}</p>
+        <p className="text-xs text-[#A3A3A3] mt-1 truncate">{sublabel}</p>
       </div>
     </div>
   );
@@ -64,11 +70,18 @@ function StatCard({
 export default function DashboardPage() {
   const { data: user, isLoading: userLoading } = useCurrentUser();
   const isAdmin = user?.role === 'ADMIN';
+  const isApprovedOwner =
+    user?.role === 'STUDIO_OWNER' && user.ownerProfile?.verificationStatus === 'APPROVED';
   const resendVerification = useResendVerificationEmail();
 
   const { data: adminResponse, isLoading: adminLoading } = useAdminUsers(
     { page: 1, limit: 5, sortBy: 'createdAt', sortOrder: 'desc' },
     { enabled: isAdmin }
+  );
+
+  const { data: ownerStudiosRes, isLoading: ownerStudiosLoading } = useOwnerStudios(
+    { page: 1, limit: 4 },
+    { enabled: isApprovedOwner }
   );
 
   const handleResendVerification = async () => {
@@ -114,12 +127,8 @@ export default function DashboardPage() {
                   : 'Creator Workspace'}
             </span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.03em] text-[#F9F8F6]">
-            Welcome back,{' '}
-            <span className="font-editorial italic font-normal text-[1.12em] text-[#F5F2EB]">
-              {firstName}
-            </span>
-            <span className="text-[#F26716]">.</span>
+          <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.03em] text-[#FAFAFA]">
+            Welcome back, {firstName}
           </h1>
           <p className="text-sm text-[#A1A1AA] max-w-xl">
             {isAdmin
@@ -175,8 +184,8 @@ export default function DashboardPage() {
               <p className="text-sm font-medium text-[#F9F8F6]">Your email is not verified yet</p>
               <p className="text-xs text-amber-200/80 mt-0.5">
                 You can continue using Lensora right now. Verify{' '}
-                <span className="font-medium text-amber-100">{user.email}</span> whenever
-                you&apos;re ready.
+                <span className="font-medium text-amber-100">{user.email}</span>{' '}
+                whenever you&apos;re ready.
               </p>
             </div>
           </div>
@@ -357,40 +366,157 @@ export default function DashboardPage() {
 
       {/* STUDIO OWNER OVERVIEW */}
       {user?.role === 'STUDIO_OWNER' && (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          <StatCard
-            label="Owner Approval"
-            value={user.ownerProfile?.verificationStatus || 'PENDING'}
-            sublabel={
-              user.ownerProfile?.verificationStatus === 'APPROVED'
-                ? 'Approved by Lensora Admin — ready to list studios'
-                : user.ownerProfile?.verificationStatus === 'REJECTED'
-                  ? user.ownerProfile.rejectionReason || 'Contact admin to re-submit'
-                  : 'Waiting for administrator review'
-            }
-            icon={ShieldCheck}
-            accent={
-              user.ownerProfile?.verificationStatus === 'APPROVED'
-                ? 'emerald'
-                : user.ownerProfile?.verificationStatus === 'REJECTED'
-                  ? 'red'
-                  : 'amber'
-            }
-          />
-          <StatCard
-            label="Studio Business"
-            value={user.ownerProfile?.businessName || 'Not set'}
-            sublabel={user.ownerProfile?.businessAddress || 'Update your Dhaka address in Profile'}
-            icon={Building2}
-            accent="orange"
-          />
-          <StatCard
-            label="Email Verification"
-            value={user.isEmailVerified ? 'Verified' : 'Unverified'}
-            sublabel={user.email}
-            icon={BadgeCheck}
-            accent={user.isEmailVerified ? 'emerald' : 'amber'}
-          />
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Owner Approval"
+              value={user.ownerProfile?.verificationStatus || 'PENDING'}
+              sublabel={
+                user.ownerProfile?.verificationStatus === 'APPROVED'
+                  ? 'Approved by Lensora Admin'
+                  : user.ownerProfile?.verificationStatus === 'REJECTED'
+                    ? user.ownerProfile.rejectionReason || 'Contact admin to re-submit'
+                    : 'Waiting for administrator review'
+              }
+              icon={ShieldCheck}
+              accent={
+                user.ownerProfile?.verificationStatus === 'APPROVED'
+                  ? 'emerald'
+                  : user.ownerProfile?.verificationStatus === 'REJECTED'
+                    ? 'red'
+                    : 'amber'
+              }
+            />
+            {isApprovedOwner ? (
+              <>
+                <StatCard
+                  label="Active Rooms"
+                  value={
+                    ownerStudiosLoading ? '—' : (ownerStudiosRes?.data.stats.activeRooms ?? 0)
+                  }
+                  sublabel={
+                    ownerStudiosLoading
+                      ? 'Loading rooms...'
+                      : `${ownerStudiosRes?.data.stats.totalRooms ?? 0} total across ${ownerStudiosRes?.data.stats.totalStudios ?? 0} studio${ownerStudiosRes?.data.stats.totalStudios === 1 ? '' : 's'}`
+                  }
+                  icon={DoorOpen}
+                  accent="orange"
+                />
+                <StatCard
+                  label="Available Slots"
+                  value={
+                    ownerStudiosLoading
+                      ? '—'
+                      : (ownerStudiosRes?.data.stats.availableSlots ?? 0)
+                  }
+                  sublabel="Upcoming bookable hours (Dhaka)"
+                  icon={CalendarDays}
+                  accent="emerald"
+                />
+                <StatCard
+                  label="Upcoming Bookings"
+                  value={
+                    ownerStudiosLoading
+                      ? '—'
+                      : (ownerStudiosRes?.data.stats.upcomingBookings ?? 0)
+                  }
+                  sublabel={`${ownerStudiosRes?.data.stats.pendingStudios ?? 0} studio pending review`}
+                  icon={CalendarCheck2}
+                  accent="amber"
+                />
+              </>
+            ) : (
+              <>
+                <StatCard
+                  label="Studio Business"
+                  value={user.ownerProfile?.businessName || 'Not set'}
+                  sublabel={
+                    user.ownerProfile?.businessAddress || 'Update your Dhaka address in Profile'
+                  }
+                  icon={Building2}
+                  accent="orange"
+                />
+                <StatCard
+                  label="Email Verification"
+                  value={user.isEmailVerified ? 'Verified' : 'Unverified'}
+                  sublabel={user.email}
+                  icon={BadgeCheck}
+                  accent={user.isEmailVerified ? 'emerald' : 'amber'}
+                />
+              </>
+            )}
+          </div>
+
+          {isApprovedOwner && (
+            <div className="rounded-3xl border border-[#292929] bg-[#171717] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-[#FAFAFA]">Your Studio Listings</h2>
+                  <p className="text-xs text-[#A3A3A3] mt-0.5">
+                    Quick access to rooms, hourly slots, and studio editing
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Link
+                    href="/dashboard/studios/new"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New Studio</span>
+                  </Link>
+                  <Link
+                    href="/dashboard/studios"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#FF6B2C] hover:underline"
+                  >
+                    <span>Manage all</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              {ownerStudiosLoading ? (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {[1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="h-24 rounded-2xl border border-[#292929] bg-[#0D0D0D] animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : (ownerStudiosRes?.data.studios.length ?? 0) === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#292929] bg-[#0D0D0D] p-6 text-center space-y-2">
+                  <p className="text-sm font-medium text-[#FAFAFA]">No studios created yet</p>
+                  <p className="text-xs text-[#A3A3A3]">
+                    Create your first Dhaka studio to configure rooms, equipment, and hourly slots.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid sm:grid-cols-2 gap-3.5">
+                  {ownerStudiosRes?.data.studios.map((studio) => (
+                    <Link
+                      key={studio.id}
+                      href="/dashboard/studios"
+                      className="rounded-2xl border border-[#292929] hover:border-[#FF6B2C]/55 bg-[#0D0D0D] p-4 flex items-center justify-between gap-3 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold text-[#FAFAFA] truncate">
+                            {studio.name}
+                          </p>
+                          <StudioStatusBadge status={studio.status} />
+                        </div>
+                        <p className="text-xs text-[#A3A3A3] truncate">
+                          {studio.area} · {studio.rooms.length} room
+                          {studio.rooms.length === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                      <ArrowUpRight className="h-4 w-4 text-[#A3A3A3] shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

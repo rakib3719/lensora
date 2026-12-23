@@ -17,21 +17,31 @@ import type { OAuthContextCookie } from '../../utils/authCookies';
 import {
   type EmailDeliveryResult,
   sendGoogleWelcomeEmail,
+  sendPasswordChangedNotificationEmail,
+  sendPasswordResetEmail,
   sendRegistrationVerificationEmail
 } from '../../utils/email';
 import {
+  createPasswordFingerprint,
   createPkcePair,
   generateOpaqueToken,
   hashToken,
   parseDurationToMs,
   signAccessToken,
   signOAuthState,
+  signPasswordResetToken,
   signRefreshToken,
   verifyOAuthState,
+  verifyPasswordResetToken,
   verifyRefreshToken
 } from '../../utils/jwt';
 import { logger } from '../../utils/logger';
-import type { LoginInput, RegisterInput } from './auth.validation';
+import type {
+  ChangePasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput
+} from './auth.validation';
 import { googleOAuthProvider } from './google-oauth.provider';
 
 export interface SessionMeta {
@@ -753,4 +763,186 @@ export const handleGoogleOAuthCallback = async (params: {
     redirect: sanitizeRedirectPath(verifiedState.redirect),
     user: toPublicUser(resolvedUser)
   };
+};
+
+export const changeUserPassword = async (
+  userId: string,
+  input: ChangePasswordInput,
+  meta: SessionMeta
+): Promise<AuthSessionResult> => {
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+
+  const user = (await prisma.user.findUnique({
+    where: { id: userId },
+    select: USER_PUBLIC_SELECT
+  })) as UserRecordWithProfile | null;
+
+  if (!user) {
+    throw new AppError(404, 'User account not found.');
+  }
+
+  if (user.status === 'BLOCKED') {
+    throw new AppError(403, 'Your account has been blocked. Access denied.');
+  }
+
+  if (user.passwordHash) {
+    if (!input.currentPassword) {
+      throw new AppError(400, 'Current password is required.');
+    }
+
+    const isCurrentValid = await bcrypt.compare(input.currentPassword, user.passwordHash);
+    if (!isCurrentValid) {
+      throw new AppError(401, 'Current password is incorrect.');
+    }
+
+    const isSamePassword = await bcrypt.compare(input.newPassword, user.passwordHash);
+    if (isSamePassword) {
+      throw new AppError(400, 'New password must be different from your current password.');
+    }
+  }
+
+  const nextPasswordHash = await bcrypt.hash(input.newPassword, jwtCfg.bcryptSaltRounds);
+  const now = new Date();
+
+  const [updatedUser] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: nextPasswordHash },
+      select: USER_PUBLIC_SELECT
+    }),
+    prisma.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: now }
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'USER_PASSWORD_CHANGED',
+        resourceType: 'User',
+        resourceId: user.id,
+        metadata: { sessionsRevoked: true }
+      }
+    })
+  ]);
+
+  const resolved = updatedUser as UserRecordWithProfile;
+  const session = await issueSessionTokens(resolved, meta);
+
+  void sendPasswordChangedNotificationEmail({
+    to: resolved.email,
+    fullName: resolved.fullName
+  }).catch(() => undefined);
+
+  return {
+    accessToken: session.accessToken,
+    accessExpiresIn: session.accessExpiresIn,
+    refreshToken: session.refreshToken,
+    refreshMaxAgeMs: session.refreshMaxAgeMs,
+    user: toPublicUser(resolved)
+  };
+};
+
+export const requestPasswordReset = async (
+  email: string
+): Promise<{ accepted: true; emailSent: boolean }> => {
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+
+  const user = await prisma.user.findUnique({
+    where: { email: email.trim().toLowerCase() },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      passwordHash: true,
+      status: true
+    }
+  });
+
+  if (!user || user.status === 'BLOCKED') {
+    return { accepted: true, emailSent: false };
+  }
+
+  const resetToken = signPasswordResetToken(
+    {
+      sub: user.id,
+      fp: createPasswordFingerprint(user.passwordHash)
+    },
+    jwtCfg.JWT_ACCESS_SECRET
+  );
+
+  const resetUrl = `${config.app.clientUrl}/forgot-password?token=${encodeURIComponent(resetToken)}`;
+
+  try {
+    const delivery = await sendPasswordResetEmail({
+      to: user.email,
+      fullName: user.fullName,
+      resetUrl
+    });
+    return { accepted: true, emailSent: Boolean(delivery.sent) };
+  } catch (error: unknown) {
+    logger.warn(
+      `Failed to send password reset email: ${error instanceof Error ? error.message : 'unknown error'}`
+    );
+    return { accepted: true, emailSent: false };
+  }
+};
+
+export const resetPasswordWithToken = async (input: ResetPasswordInput): Promise<void> => {
+  const jwtCfg = getJwtSettings();
+  const prisma = getPrismaClient();
+  const decoded = verifyPasswordResetToken(input.token, jwtCfg.JWT_ACCESS_SECRET);
+
+  const user = await prisma.user.findUnique({
+    where: { id: decoded.sub },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      passwordHash: true,
+      status: true
+    }
+  });
+
+  if (!user) {
+    throw new AppError(400, 'Invalid password reset token.');
+  }
+
+  if (user.status === 'BLOCKED') {
+    throw new AppError(403, 'Your account has been blocked. Access denied.');
+  }
+
+  const currentFingerprint = createPasswordFingerprint(user.passwordHash);
+  if (!safeStringEqual(decoded.fp, currentFingerprint)) {
+    throw new AppError(400, 'This password reset link has already been used.');
+  }
+
+  const nextPasswordHash = await bcrypt.hash(input.newPassword, jwtCfg.bcryptSaltRounds);
+  const now = new Date();
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: nextPasswordHash }
+    }),
+    prisma.refreshToken.updateMany({
+      where: { userId: user.id, revokedAt: null },
+      data: { revokedAt: now }
+    }),
+    prisma.auditLog.create({
+      data: {
+        actorId: user.id,
+        action: 'USER_PASSWORD_RESET',
+        resourceType: 'User',
+        resourceId: user.id,
+        metadata: { sessionsRevoked: true }
+      }
+    })
+  ]);
+
+  void sendPasswordChangedNotificationEmail({
+    to: user.email,
+    fullName: user.fullName
+  }).catch(() => undefined);
 };
