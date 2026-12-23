@@ -13,6 +13,8 @@ import {
   Shield,
   UserCircle,
   Users,
+  WalletCards,
+  CreditCard,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -33,6 +35,18 @@ export function Sidebar() {
 
   const navItems = [
     { name: 'Overview', href: '/dashboard', icon: LayoutDashboard, visible: true },
+    {
+      name: 'Payments',
+      href: '/dashboard/payments',
+      icon: CreditCard,
+      visible: true,
+    },
+    {
+      name: 'Wallet & Withdrawals',
+      href: '/dashboard/wallet',
+      icon: WalletCards,
+      visible: user?.role === 'STUDIO_OWNER',
+    },
     {
       name: 'Explore Studios',
       href: '/explore',
