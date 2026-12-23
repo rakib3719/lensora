@@ -51,6 +51,10 @@ export const roomScheduleSchema = z
     endTime: hourStringSchema.default('22:00'),
     recurringUnavailableHours: z.array(hourStringSchema).max(24).default([]),
     blockedDateSlots: z.array(blockedDateSlotSchema).max(30).default([]),
+    blockedDates: z
+      .array(z.string().regex(DATE_REGEX, 'Date must be YYYY-MM-DD.'))
+      .max(60)
+      .default([]),
     horizonDays: z.number().int().min(1).max(30).default(14)
   })
   .refine((data) => Number(data.endTime.slice(0, 2)) > Number(data.startTime.slice(0, 2)), {
@@ -198,6 +202,19 @@ export const updateRoomSlotsSchema = z.object({
         )
         .min(1, 'Provide at least one slot update.')
         .max(100)
+    })
+    .strict()
+});
+
+export const toggleRoomDateBlockSchema = z.object({
+  params: z.object({
+    studioId: z.string().uuid('Invalid studio ID.'),
+    roomId: z.string().uuid('Invalid room ID.')
+  }),
+  body: z
+    .object({
+      date: z.string().regex(DATE_REGEX, 'Date must be YYYY-MM-DD.'),
+      blocked: z.boolean()
     })
     .strict()
 });

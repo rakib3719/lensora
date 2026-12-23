@@ -19,6 +19,7 @@ import {
   listActiveFacilities,
   listAdminStudios,
   listOwnerStudios,
+  setOwnerRoomDateBlock,
   updateOwnerEquipment,
   updateOwnerRoom,
   updateOwnerRoomSlots,
@@ -184,6 +185,24 @@ export const listRoomSlots = catchAsync(async (req: Request, res: Response) => {
     statusCode: 200,
     success: true,
     message: 'Room slots retrieved successfully.',
+    data: result
+  });
+});
+
+export const patchRoomDateBlock = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const result = await setOwnerRoomDateBlock(
+    req.user.userId,
+    String(req.params.studioId),
+    String(req.params.roomId),
+    req.body as { date: string; blocked: boolean }
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: result.blocked
+      ? `Blocked available slots for ${result.date}.`
+      : `Opened slots for ${result.date}.`,
     data: result
   });
 });

@@ -13,6 +13,7 @@ import {
   getOwnerStudio,
   getOwnerStudios,
   listRoomSlots,
+  patchRoomDateBlock,
   patchRoomSlots,
   removeEquipment,
   removeRoom,
@@ -30,6 +31,7 @@ import {
   listOwnerStudiosSchema,
   roomIdParamsSchema,
   studioIdParamSchema,
+  toggleRoomDateBlockSchema,
   updateEquipmentSchema,
   updateOwnerStudioSchema,
   updateRoomSchema,
@@ -78,6 +80,11 @@ ownerStudiosRouter.post(
   '/:studioId/rooms/:roomId/slots',
   validateRequest(createRoomSlotsSchema),
   addRoomSlots
+);
+ownerStudiosRouter.patch(
+  '/:studioId/rooms/:roomId/slots/date-block',
+  validateRequest(toggleRoomDateBlockSchema),
+  patchRoomDateBlock
 );
 ownerStudiosRouter.patch(
   '/:studioId/rooms/:roomId/slots',

@@ -64,13 +64,14 @@ export interface RoomScheduleInput {
   endTime: string;
   recurringUnavailableHours?: string[];
   blockedDateSlots?: { date: string; hours: string[] }[];
+  blockedDates?: string[];
   horizonDays?: number;
   now?: Date;
 }
 
 /**
  * Generates 1-hour half-open UTC slots across the upcoming Dhaka calendar horizon,
- * honoring open/off days, operating hours, recurring unavailable hours, and date-specific blocks.
+ * honoring open/off days, operating hours, full-date blocks, and any legacy date/hour rules.
  */
 export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): GeneratedSlotDraft[] => {
   const startHour = parseHourString(input.startTime);
@@ -82,6 +83,7 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
 
   const openDaySet = new Set(input.openDays);
   const recurringBlockedSet = new Set(input.recurringUnavailableHours ?? []);
+  const fullBlockedDatesSet = new Set(input.blockedDates ?? []);
   const dateBlockMap = new Map<string, Set<string>>();
 
   for (const entry of input.blockedDateSlots ?? []) {
@@ -105,6 +107,7 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
       continue;
     }
 
+    const isFullDateBlocked = fullBlockedDatesSet.has(dateStr);
     const specificBlocked = dateBlockMap.get(dateStr);
 
     for (let hour = startHour; hour < endHour; hour += 1) {
@@ -116,7 +119,9 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
 
       const hourLabel = formatHourString(hour);
       const isBlocked =
-        recurringBlockedSet.has(hourLabel) || Boolean(specificBlocked?.has(hourLabel));
+        isFullDateBlocked ||
+        recurringBlockedSet.has(hourLabel) ||
+        Boolean(specificBlocked?.has(hourLabel));
 
       slots.push({
         startTime: slotStartUtc,

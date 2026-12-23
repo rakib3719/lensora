@@ -14,6 +14,7 @@ import {
   slugifyStudioName
 } from '../../utils/dhakaTime';
 import { r2Storage } from '../../utils/r2Storage';
+import { sendStudioStatusEmail } from '../../utils/email';
 import type {
   CreateEquipmentInput,
   CreateOwnerStudioInput,
@@ -346,6 +347,7 @@ export const createOwnerStudio = async (ownerId: string, input: CreateOwnerStudi
     endTime: input.room.schedule.endTime,
     recurringUnavailableHours: input.room.schedule.recurringUnavailableHours,
     blockedDateSlots: input.room.schedule.blockedDateSlots,
+    blockedDates: input.room.schedule.blockedDates,
     horizonDays: input.room.schedule.horizonDays
   });
 
@@ -726,6 +728,7 @@ export const createOwnerRoom = async (
     endTime: input.schedule.endTime,
     recurringUnavailableHours: input.schedule.recurringUnavailableHours,
     blockedDateSlots: input.schedule.blockedDateSlots,
+    blockedDates: input.schedule.blockedDates,
     horizonDays: input.schedule.horizonDays
   });
 
@@ -819,6 +822,7 @@ export const updateOwnerRoom = async (
       endTime: input.schedule.endTime,
       recurringUnavailableHours: input.schedule.recurringUnavailableHours,
       blockedDateSlots: input.schedule.blockedDateSlots,
+      blockedDates: input.schedule.blockedDates,
       horizonDays: input.schedule.horizonDays
     });
   }
@@ -1040,6 +1044,130 @@ export const createOwnerRoomSlots = async (
   });
 
   return { createdCount: drafts.length };
+};
+
+export const setOwnerRoomDateBlock = async (
+  ownerId: string,
+  studioId: string,
+  roomId: string,
+  input: { date: string; blocked: boolean }
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  const room = await prisma.studioRoom.findFirst({
+    where: { id: roomId, studioId },
+    select: {
+      id: true,
+      isBlockedByAdmin: true,
+      adminBlockReason: true,
+      availabilityRules: {
+        where: { isActive: true },
+        select: { startTime: true, endTime: true },
+        take: 1
+      }
+    }
+  });
+
+  if (!room) {
+    throw new AppError(404, 'Studio room not found.');
+  }
+
+  if (room.isBlockedByAdmin && !input.blocked) {
+    throw new AppError(
+      403,
+      `This room is blocked by an administrator (${room.adminBlockReason || 'policy review'}) and cannot be opened.`
+    );
+  }
+
+  const todayDhaka = getDhakaTodayDateStr();
+  if (input.date < todayDhaka) {
+    throw new AppError(400, 'Cannot change availability for a past calendar date.');
+  }
+
+  const dayStartUtc = dhakaDateHourToUtc(input.date, 0);
+  const nextDayStartUtc = dhakaDateHourToUtc(addDaysToDateStr(input.date, 1), 0);
+  const now = new Date();
+
+  let daySlots = await prisma.slot.findMany({
+    where: {
+      roomId,
+      startTime: { gte: dayStartUtc, lt: nextDayStartUtc }
+    },
+    select: { id: true, startTime: true, status: true, heldUntil: true }
+  });
+
+  if (daySlots.length === 0) {
+    const startTimeStr = room.availabilityRules?.[0]?.startTime ?? '09:00';
+    const endTimeStr = room.availabilityRules?.[0]?.endTime ?? '22:00';
+    const startH = parseHourString(startTimeStr);
+    const endH = parseHourString(endTimeStr);
+
+    const drafts: { startTime: Date; endTime: Date; status: 'AVAILABLE' | 'BLOCKED' }[] = [];
+    for (let h = startH; h < endH; h += 1) {
+      const startUtc = dhakaDateHourToUtc(input.date, h);
+      if (startUtc.getTime() > now.getTime()) {
+        drafts.push({
+          startTime: startUtc,
+          endTime: dhakaDateHourToUtc(input.date, h + 1),
+          status: input.blocked ? 'BLOCKED' : 'AVAILABLE'
+        });
+      }
+    }
+
+    if (drafts.length > 0) {
+      await prisma.slot.createMany({
+        data: drafts.map((d) => ({ roomId, ...d })),
+        skipDuplicates: true
+      });
+    }
+
+    return {
+      date: input.date,
+      blocked: input.blocked,
+      updatedCount: drafts.length,
+      protectedCount: 0
+    };
+  }
+
+  const eligibleIds: string[] = [];
+  let protectedCount = 0;
+
+  for (const s of daySlots) {
+    if (s.startTime.getTime() <= now.getTime()) {
+      continue;
+    }
+    const isActiveHold = s.status === 'HELD' && (!s.heldUntil || s.heldUntil > now);
+    if (s.status === 'BOOKED' || isActiveHold) {
+      protectedCount += 1;
+      continue;
+    }
+    eligibleIds.push(s.id);
+  }
+
+  const targetStatus = input.blocked ? 'BLOCKED' : 'AVAILABLE';
+
+  if (eligibleIds.length > 0) {
+    await prisma.slot.updateMany({
+      where: {
+        id: { in: eligibleIds },
+        roomId,
+        status: { not: 'BOOKED' }
+      },
+      data: {
+        status: targetStatus,
+        heldUntil: null,
+        currentBookingId: null
+      }
+    });
+  }
+
+  return {
+    date: input.date,
+    blocked: input.blocked,
+    updatedCount: eligibleIds.length,
+    protectedCount
+  };
 };
 
 export const updateOwnerRoomSlots = async (
@@ -1287,6 +1415,20 @@ export const updateStudioStatusByAdmin = async (params: {
       }
     })
   ]);
+
+  if (
+    params.status === 'APPROVED' ||
+    params.status === 'REJECTED' ||
+    params.status === 'SUSPENDED'
+  ) {
+    void sendStudioStatusEmail({
+      to: updated.owner.email,
+      fullName: updated.owner.fullName,
+      studioName: updated.name,
+      status: params.status,
+      reason: nextRejectionReason
+    }).catch(() => undefined);
+  }
 
   return updated;
 };

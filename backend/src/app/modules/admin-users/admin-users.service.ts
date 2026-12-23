@@ -6,6 +6,7 @@ import type {
   UserStatus,
   VerificationStatus
 } from '../../interfaces/auth.interface';
+import { sendOwnerVerificationStatusEmail } from '../../utils/email';
 import { toPublicUser, USER_PUBLIC_SELECT, type UserRecordWithProfile } from '../auth/auth.service';
 import {
   ADMIN_USER_SORT_FIELDS,
@@ -326,16 +327,22 @@ export const updateOwnerVerificationByAdmin = async (params: {
     select: {
       id: true,
       fullName: true,
+      email: true,
       role: true,
       ownerProfile: {
-        select: { id: true, verificationStatus: true }
+        select: { id: true, businessName: true, verificationStatus: true }
       }
     }
   })) as {
     id: string;
     fullName: string;
+    email: string;
     role: UserRole;
-    ownerProfile: { id: string; verificationStatus: VerificationStatus } | null;
+    ownerProfile: {
+      id: string;
+      businessName: string;
+      verificationStatus: VerificationStatus;
+    } | null;
   } | null;
 
   if (!target) {
@@ -391,6 +398,16 @@ export const updateOwnerVerificationByAdmin = async (params: {
       }
     })
   ]);
+
+  if (params.verificationStatus === 'APPROVED' || params.verificationStatus === 'REJECTED') {
+    void sendOwnerVerificationStatusEmail({
+      to: target.email,
+      fullName: target.fullName,
+      businessName: target.ownerProfile?.businessName ?? `${target.fullName}'s Studio`,
+      status: params.verificationStatus,
+      rejectionReason: nextRejectionReason
+    }).catch(() => undefined);
+  }
 
   return toPublicUser(updated as UserRow);
 };
