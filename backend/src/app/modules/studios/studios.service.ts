@@ -10,14 +10,18 @@ import {
   formatUtcToDhakaTime,
   generateHourlySlotsFromSchedule,
   getDhakaTodayDateStr,
+  parseHourString,
   slugifyStudioName
 } from '../../utils/dhakaTime';
 import { r2Storage } from '../../utils/r2Storage';
 import type {
+  CreateEquipmentInput,
   CreateOwnerStudioInput,
   CreateRoomInput,
+  CreateRoomSlotsInput,
   ListAdminStudiosQuery,
   ListOwnerStudiosQuery,
+  UpdateEquipmentInput,
   UpdateOwnerStudioInput,
   UpdateRoomInput
 } from './studios.validation';
@@ -64,6 +68,32 @@ const STUDIO_WITH_RELATIONS_SELECT = {
       sortOrder: true
     },
     orderBy: { sortOrder: 'asc' as const }
+  },
+  facilities: {
+    select: {
+      facility: {
+        select: {
+          id: true,
+          name: true,
+          icon: true
+        }
+      }
+    }
+  },
+  equipment: {
+    select: {
+      id: true,
+      studioId: true,
+      name: true,
+      description: true,
+      price: true,
+      pricingType: true,
+      availableQuantity: true,
+      isActive: true,
+      createdAt: true,
+      updatedAt: true
+    },
+    orderBy: { createdAt: 'asc' as const }
   },
   rooms: {
     select: {
@@ -123,11 +153,24 @@ export const listActiveCategories = async () => {
   });
 };
 
+export const listActiveFacilities = async () => {
+  const prisma = getPrismaClient();
+  return prisma.facility.findMany({
+    select: {
+      id: true,
+      name: true,
+      icon: true
+    },
+    orderBy: { name: 'asc' }
+  });
+};
+
 export const listOwnerStudios = async (ownerId: string, query: ListOwnerStudiosQuery) => {
   const prisma = getPrismaClient();
   const page = Number(query.page) > 0 ? Number(query.page) : 1;
   const limit = Number(query.limit) > 0 ? Math.min(Number(query.limit), 50) : 10;
   const skip = (page - 1) * limit;
+  const now = new Date();
 
   const baseOwnerWhere = { ownerId, deletedAt: null };
   const where: Record<string, unknown> = { ...baseOwnerWhere };
@@ -153,7 +196,9 @@ export const listOwnerStudios = async (ownerId: string, query: ListOwnerStudiosQ
     approvedStudios,
     totalRooms,
     activeRooms,
-    blockedRooms
+    blockedRooms,
+    availableSlots,
+    upcomingBookings
   ] = await Promise.all([
     prisma.studio.findMany({
       where,
@@ -170,7 +215,25 @@ export const listOwnerStudios = async (ownerId: string, query: ListOwnerStudiosQ
     prisma.studioRoom.count({
       where: { studio: baseOwnerWhere, isActive: true, isBlockedByAdmin: false }
     }),
-    prisma.studioRoom.count({ where: { studio: baseOwnerWhere, isBlockedByAdmin: true } })
+    prisma.studioRoom.count({ where: { studio: baseOwnerWhere, isBlockedByAdmin: true } }),
+    prisma.slot.count({
+      where: {
+        status: 'AVAILABLE',
+        startTime: { gte: now },
+        room: {
+          isActive: true,
+          isBlockedByAdmin: false,
+          studio: baseOwnerWhere
+        }
+      }
+    }),
+    prisma.booking.count({
+      where: {
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        startTime: { gte: now },
+        room: { studio: baseOwnerWhere }
+      }
+    })
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTotal / limit));
@@ -183,7 +246,9 @@ export const listOwnerStudios = async (ownerId: string, query: ListOwnerStudiosQ
       approvedStudios,
       totalRooms,
       activeRooms,
-      blockedRooms
+      blockedRooms,
+      availableSlots,
+      upcomingBookings
     },
     meta: {
       page,
@@ -251,10 +316,27 @@ const resolveStudioCategoryId = async (
   throw new AppError(400, 'Please select a studio category.');
 };
 
+const validateFacilityIds = async (facilityIds: string[]): Promise<string[]> => {
+  const uniqueIds = Array.from(new Set(facilityIds));
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+  const prisma = getPrismaClient();
+  const found = await prisma.facility.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true }
+  });
+  if (found.length !== uniqueIds.length) {
+    throw new AppError(400, 'One or more selected studio facilities are invalid.');
+  }
+  return uniqueIds;
+};
+
 export const createOwnerStudio = async (ownerId: string, input: CreateOwnerStudioInput) => {
   const prisma = getPrismaClient();
 
   const resolvedCategoryId = await resolveStudioCategoryId(input.categoryId, input.categorySlug);
+  const validFacilityIds = await validateFacilityIds(input.facilityIds ?? []);
 
   const slug = slugifyStudioName(input.name, crypto.randomBytes(3).toString('hex'));
   const openDays = computeOpenDays(input.room.schedule.allDaysOpen, input.room.schedule.offDays);
@@ -293,6 +375,31 @@ export const createOwnerStudio = async (ownerId: string, input: CreateOwnerStudi
             images: {
               createMany: {
                 data: sortedImages
+              }
+            }
+          }
+        : {}),
+      ...(validFacilityIds.length > 0
+        ? {
+            facilities: {
+              createMany: {
+                data: validFacilityIds.map((facilityId) => ({ facilityId }))
+              }
+            }
+          }
+        : {}),
+      ...(input.equipment && input.equipment.length > 0
+        ? {
+            equipment: {
+              createMany: {
+                data: input.equipment.map((eq) => ({
+                  name: eq.name,
+                  description: eq.description ?? null,
+                  price: eq.price,
+                  pricingType: eq.pricingType,
+                  availableQuantity: eq.availableQuantity,
+                  isActive: eq.isActive
+                }))
               }
             }
           }
@@ -428,6 +535,23 @@ export const updateOwnerStudio = async (
     };
   }
 
+  let facilityUpdateClause: Record<string, unknown> = {};
+  if (input.facilityIds !== undefined) {
+    const validFacilityIds = await validateFacilityIds(input.facilityIds);
+    facilityUpdateClause = {
+      facilities: {
+        deleteMany: {},
+        ...(validFacilityIds.length > 0
+          ? {
+              createMany: {
+                data: validFacilityIds.map((facilityId) => ({ facilityId }))
+              }
+            }
+          : {})
+      }
+    };
+  }
+
   const updated = await prisma.studio.update({
     where: { id: studioId },
     data: {
@@ -440,7 +564,8 @@ export const updateOwnerStudio = async (
       ...(input.status !== undefined ? { status: input.status, rejectionReason: null } : {}),
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       ...(nextCoverImage !== undefined ? { coverImage: nextCoverImage } : {}),
-      ...imageUpdateClause
+      ...imageUpdateClause,
+      ...facilityUpdateClause
     },
     select: STUDIO_WITH_RELATIONS_SELECT
   });
@@ -457,12 +582,19 @@ export const deleteOwnerStudio = async (ownerId: string, studioId: string) => {
   const existing = await assertOwnedStudio(ownerId, studioId);
   const prisma = getPrismaClient();
 
-  const activeBookingsCount = await prisma.booking.count({
-    where: {
-      room: { studioId },
-      status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }
-    }
-  });
+  const [activeBookingsCount, totalBookingsCount] = await Promise.all([
+    prisma.booking.count({
+      where: {
+        room: { studioId },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }
+      }
+    }),
+    prisma.booking.count({
+      where: {
+        room: { studioId }
+      }
+    })
+  ]);
 
   if (activeBookingsCount > 0) {
     throw new AppError(409, 'Cannot delete studio while active or pending bookings exist.');
@@ -482,13 +614,101 @@ export const deleteOwnerStudio = async (ownerId: string, studioId: string) => {
     })
   ]);
 
-  for (const img of existing.images) {
-    await r2Storage
-      .deleteObjectFromR2({ key: img.storageKey, visibility: 'public' })
-      .catch(() => undefined);
+  // Only remove R2 image assets when no historical bookings reference the studio
+  if (totalBookingsCount === 0) {
+    for (const img of existing.images) {
+      await r2Storage
+        .deleteObjectFromR2({ key: img.storageKey, visibility: 'public' })
+        .catch(() => undefined);
+    }
   }
 
-  return { deleted: true, studioId };
+  return { deleted: true, archivedWithHistory: totalBookingsCount > 0, studioId };
+};
+
+export const createOwnerEquipment = async (
+  ownerId: string,
+  studioId: string,
+  input: CreateEquipmentInput
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  return prisma.equipment.create({
+    data: {
+      studioId,
+      name: input.name,
+      description: input.description ?? null,
+      price: input.price,
+      pricingType: input.pricingType,
+      availableQuantity: input.availableQuantity,
+      isActive: input.isActive
+    }
+  });
+};
+
+export const updateOwnerEquipment = async (
+  ownerId: string,
+  studioId: string,
+  equipmentId: string,
+  input: UpdateEquipmentInput
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.equipment.findFirst({
+    where: { id: equipmentId, studioId },
+    select: { id: true }
+  });
+
+  if (!existing) {
+    throw new AppError(404, 'Equipment item not found.');
+  }
+
+  return prisma.equipment.update({
+    where: { id: equipmentId },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.price !== undefined ? { price: input.price } : {}),
+      ...(input.pricingType !== undefined ? { pricingType: input.pricingType } : {}),
+      ...(input.availableQuantity !== undefined
+        ? { availableQuantity: input.availableQuantity }
+        : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {})
+    }
+  });
+};
+
+export const deleteOwnerEquipment = async (
+  ownerId: string,
+  studioId: string,
+  equipmentId: string
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  const existing = await prisma.equipment.findFirst({
+    where: { id: equipmentId, studioId },
+    select: {
+      id: true,
+      _count: { select: { bookingEquipments: true } }
+    }
+  });
+
+  if (!existing) {
+    throw new AppError(404, 'Equipment item not found.');
+  }
+
+  if (existing._count.bookingEquipments > 0) {
+    throw new AppError(
+      409,
+      'This equipment has booking history and cannot be permanently deleted. Mark it Inactive instead.'
+    );
+  }
+
+  await prisma.equipment.delete({ where: { id: equipmentId } });
+  return { deleted: true, equipmentId };
 };
 
 export const createOwnerRoom = async (
@@ -621,12 +841,13 @@ export const updateOwnerRoom = async (
 
   if (nextSlots) {
     const now = new Date();
-    // Remove only future AVAILABLE/BLOCKED slots (never disturb HELD or BOOKED slots!)
+    // Remove only future unreferenced AVAILABLE/BLOCKED slots (preserve HELD, BOOKED, and BookingSlot history)
     await prisma.slot.deleteMany({
       where: {
         roomId,
         startTime: { gte: now },
-        status: { in: ['AVAILABLE', 'BLOCKED'] }
+        status: { in: ['AVAILABLE', 'BLOCKED'] },
+        bookingSlots: { none: {} }
       }
     });
 
@@ -715,7 +936,11 @@ export const getOwnerRoomSlots = async (
       id: true,
       startTime: true,
       endTime: true,
-      status: true
+      status: true,
+      heldUntil: true,
+      _count: {
+        select: { bookingSlots: true }
+      }
     },
     orderBy: { startTime: 'asc' }
   });
@@ -730,9 +955,91 @@ export const getOwnerRoomSlots = async (
       dhakaDate: formatUtcToDhakaDate(s.startTime),
       startHour: formatUtcToDhakaTime(s.startTime),
       endHour: formatUtcToDhakaTime(s.endTime),
-      status: s.status
+      status: s.status,
+      heldUntil: s.heldUntil ?? null,
+      hasBookingHistory: (s._count?.bookingSlots ?? 0) > 0
     }))
   };
+};
+
+export const createOwnerRoomSlots = async (
+  ownerId: string,
+  studioId: string,
+  roomId: string,
+  input: CreateRoomSlotsInput
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  const room = await prisma.studioRoom.findFirst({
+    where: { id: roomId, studioId },
+    select: { id: true, isBlockedByAdmin: true, adminBlockReason: true }
+  });
+
+  if (!room) {
+    throw new AppError(404, 'Studio room not found.');
+  }
+
+  if (room.isBlockedByAdmin && input.status === 'AVAILABLE') {
+    throw new AppError(
+      403,
+      `This room is blocked by an administrator (${room.adminBlockReason || 'policy review'}) and cannot open available slots.`
+    );
+  }
+
+  const now = new Date();
+  const drafts = input.hours.map((hourStr) => {
+    const hour = parseHourString(hourStr);
+    const startTime = dhakaDateHourToUtc(input.date, hour);
+    const endTime = dhakaDateHourToUtc(input.date, hour + 1);
+
+    if (startTime.getTime() <= now.getTime()) {
+      throw new AppError(
+        400,
+        `Cannot create slot for ${input.date} ${hourStr} because that hour is in the past.`
+      );
+    }
+
+    return { startTime, endTime, status: input.status };
+  });
+
+  const minStart = drafts.reduce(
+    (min, d) => (d.startTime < min ? d.startTime : min),
+    drafts[0].startTime
+  );
+  const maxEnd = drafts.reduce((max, d) => (d.endTime > max ? d.endTime : max), drafts[0].endTime);
+
+  const overlapping = await prisma.slot.findMany({
+    where: {
+      roomId,
+      startTime: { lt: maxEnd },
+      endTime: { gt: minStart }
+    },
+    select: { startTime: true, endTime: true }
+  });
+
+  for (const draft of drafts) {
+    const conflict = overlapping.some(
+      (existing) => existing.startTime < draft.endTime && existing.endTime > draft.startTime
+    );
+    if (conflict) {
+      throw new AppError(
+        409,
+        `A slot already exists or overlaps at ${input.date} ${formatUtcToDhakaTime(draft.startTime)} (Asia/Dhaka).`
+      );
+    }
+  }
+
+  await prisma.slot.createMany({
+    data: drafts.map((d) => ({
+      roomId,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      status: d.status
+    }))
+  });
+
+  return { createdCount: drafts.length };
 };
 
 export const updateOwnerRoomSlots = async (
@@ -746,25 +1053,37 @@ export const updateOwnerRoomSlots = async (
 
   const room = await prisma.studioRoom.findFirst({
     where: { id: roomId, studioId },
-    select: { id: true, isBlockedByAdmin: true }
+    select: { id: true, isBlockedByAdmin: true, adminBlockReason: true }
   });
 
   if (!room) {
     throw new AppError(404, 'Studio room not found.');
   }
 
-  const slotIds = updates.map((u) => u.slotId);
+  if (room.isBlockedByAdmin && updates.some((u) => u.status === 'AVAILABLE')) {
+    throw new AppError(
+      403,
+      `This room is blocked by an administrator (${room.adminBlockReason || 'policy review'}) and cannot mark slots as available.`
+    );
+  }
+
+  const slotIds = Array.from(new Set(updates.map((u) => u.slotId)));
   const existingSlots = await prisma.slot.findMany({
     where: { id: { in: slotIds }, roomId },
-    select: { id: true, status: true }
+    select: { id: true, status: true, startTime: true, heldUntil: true }
   });
 
   if (existingSlots.length !== slotIds.length) {
     throw new AppError(404, 'One or more slots do not belong to this room.');
   }
 
+  const now = new Date();
   for (const s of existingSlots) {
-    if (s.status === 'BOOKED' || s.status === 'HELD') {
+    if (s.startTime && s.startTime.getTime() <= now.getTime()) {
+      throw new AppError(400, 'Cannot modify slots whose start time has already passed.');
+    }
+    const isActiveHold = s.status === 'HELD' && (!s.heldUntil || s.heldUntil > now);
+    if (s.status === 'BOOKED' || isActiveHold) {
       throw new AppError(
         409,
         'Cannot change availability of a slot that is currently held or booked.'
@@ -776,12 +1095,66 @@ export const updateOwnerRoomSlots = async (
     updates.map((u) =>
       prisma.slot.update({
         where: { id: u.slotId },
-        data: { status: u.status }
+        data: { status: u.status, heldUntil: null, currentBookingId: null }
       })
     )
   );
 
   return { updatedCount: updates.length };
+};
+
+export const deleteOwnerRoomSlots = async (
+  ownerId: string,
+  studioId: string,
+  roomId: string,
+  slotIds: string[]
+) => {
+  await assertOwnedStudio(ownerId, studioId);
+  const prisma = getPrismaClient();
+
+  const room = await prisma.studioRoom.findFirst({
+    where: { id: roomId, studioId },
+    select: { id: true }
+  });
+
+  if (!room) {
+    throw new AppError(404, 'Studio room not found.');
+  }
+
+  const uniqueIds = Array.from(new Set(slotIds));
+  const existingSlots = await prisma.slot.findMany({
+    where: { id: { in: uniqueIds }, roomId },
+    select: {
+      id: true,
+      status: true,
+      heldUntil: true,
+      _count: { select: { bookingSlots: true } }
+    }
+  });
+
+  if (existingSlots.length !== uniqueIds.length) {
+    throw new AppError(404, 'One or more slots do not belong to this room.');
+  }
+
+  const now = new Date();
+  for (const s of existingSlots) {
+    const isActiveHold = s.status === 'HELD' && (!s.heldUntil || s.heldUntil > now);
+    if (s.status === 'BOOKED' || isActiveHold || (s._count?.bookingSlots ?? 0) > 0) {
+      throw new AppError(
+        409,
+        'Cannot delete slots that are booked, actively held, or referenced by booking history.'
+      );
+    }
+  }
+
+  await prisma.slot.deleteMany({
+    where: {
+      id: { in: uniqueIds },
+      roomId
+    }
+  });
+
+  return { deletedCount: uniqueIds.length };
 };
 
 // =============================================================================

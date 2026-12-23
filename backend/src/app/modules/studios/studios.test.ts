@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 
-import jwt from 'jsonwebtoken';
 import supertest from 'supertest';
 
 import app from '../../../app';
@@ -12,16 +11,14 @@ import {
   generateHourlySlotsFromSchedule,
   getDayOfWeekFromDateStr
 } from '../../utils/dhakaTime';
+import { signAccessToken } from '../../utils/jwt';
 import { r2Storage } from '../../utils/r2Storage';
 
 const TEST_ACCESS_SECRET = 'test-access-secret-key-min-32-chars-0001';
 const TEST_REFRESH_SECRET = 'test-refresh-secret-key-min-32-chars-0002';
 
 const signTestToken = (userId: string, email: string, role: 'CREATOR' | 'STUDIO_OWNER' | 'ADMIN') =>
-  jwt.sign({ sub: userId, email, role, type: 'access' }, TEST_ACCESS_SECRET, {
-    expiresIn: '15m',
-    algorithm: 'HS256'
-  });
+  signAccessToken({ sub: userId, email, role }, TEST_ACCESS_SECRET, '15m');
 
 describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking', () => {
   afterEach(() => {
@@ -170,7 +167,28 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
     const rooms = new Map<string, RoomRec>();
     const slots = new Map<
       string,
-      { id: string; roomId: string; startTime: Date; endTime: Date; status: string }
+      {
+        id: string;
+        roomId: string;
+        startTime: Date;
+        endTime: Date;
+        status: string;
+        heldUntil?: Date | null;
+        bookingSlotsCount?: number;
+      }
+    >();
+    const equipmentStore = new Map<
+      string,
+      {
+        id: string;
+        studioId: string;
+        name: string;
+        description: string | null;
+        price: number;
+        pricingType: string;
+        availableQuantity: number;
+        isActive: boolean;
+      }
     >();
     const auditLogs: unknown[] = [];
 
@@ -336,10 +354,41 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
       },
       slot: {
         findMany: jest.fn(
-          async ({ where }: { where: { roomId: string; id?: { in: string[] } } }) => {
-            return Array.from(slots.values()).filter(
-              (s) => s.roomId === where.roomId && (!where.id?.in || where.id.in.includes(s.id))
-            );
+          async ({
+            where
+          }: {
+            where: {
+              roomId: string;
+              id?: { in: string[] };
+              startTime?: { lt?: Date };
+              endTime?: { gt?: Date };
+            };
+          }) => {
+            return Array.from(slots.values())
+              .filter((s) => {
+                if (s.roomId !== where.roomId) return false;
+                if (where.id?.in && !where.id.in.includes(s.id)) return false;
+                if (where.startTime?.lt && !(s.startTime < where.startTime.lt)) return false;
+                if (where.endTime?.gt && !(s.endTime > where.endTime.gt)) return false;
+                return true;
+              })
+              .map((s) => ({
+                ...s,
+                _count: { bookingSlots: s.bookingSlotsCount ?? 0 }
+              }));
+          }
+        ),
+        createMany: jest.fn(
+          async ({
+            data
+          }: {
+            data: { roomId: string; startTime: Date; endTime: Date; status: string }[];
+          }) => {
+            for (const item of data) {
+              const id = crypto.randomUUID();
+              slots.set(id, { id, ...item });
+            }
+            return { count: data.length };
           }
         ),
         update: jest.fn(
@@ -349,7 +398,58 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
             slots.set(where.id, updated);
             return updated;
           }
+        ),
+        deleteMany: jest.fn(
+          async ({ where }: { where: { id?: { in: string[] }; roomId: string } }) => {
+            let count = 0;
+            for (const [id, s] of slots.entries()) {
+              if (s.roomId === where.roomId && (!where.id?.in || where.id.in.includes(id))) {
+                slots.delete(id);
+                count += 1;
+              }
+            }
+            return { count };
+          }
         )
+      },
+      equipment: {
+        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          const item = {
+            id: crypto.randomUUID(),
+            studioId: String(data.studioId),
+            name: String(data.name),
+            description: (data.description as string | null) ?? null,
+            price: Number(data.price),
+            pricingType: String(data.pricingType),
+            availableQuantity: Number(data.availableQuantity),
+            isActive: Boolean(data.isActive)
+          };
+          equipmentStore.set(item.id, item);
+          return item;
+        }),
+        findFirst: jest.fn(async ({ where }: { where: { id: string; studioId: string } }) => {
+          const eq = equipmentStore.get(where.id);
+          return eq && eq.studioId === where.studioId
+            ? { ...eq, _count: { bookingEquipments: 0 } }
+            : null;
+        }),
+        update: jest.fn(
+          async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+            const eq = equipmentStore.get(where.id)!;
+            const updated = { ...eq, ...data };
+            equipmentStore.set(where.id, updated);
+            return updated;
+          }
+        ),
+        delete: jest.fn(async ({ where }: { where: { id: string } }) => {
+          equipmentStore.delete(where.id);
+          return { id: where.id };
+        })
+      },
+      facility: {
+        findMany: jest.fn(async () => [
+          { id: '11111111-1111-4111-8111-111111111111', name: 'High-Speed Wi-Fi', icon: 'wifi' }
+        ])
       },
       auditLog: {
         create: jest.fn(async ({ data }: { data: unknown }) => {
@@ -466,5 +566,75 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
       .send({ isActive: true });
     expect(ownerBypassAttempt.status).toBe(403);
     expect(auditLogs.length).toBe(1);
+
+    // 7. Admin unblocks room -> Owner A can create future slots, rejects past slots & duplicates, deletes eligible slots
+    await supertest(app)
+      .patch(`/api/v1/admin/studios/rooms/${roomId}/block`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isBlocked: false });
+
+    const pastCreate = await supertest(app)
+      .post(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ date: '2020-01-01', hours: ['10:00'], status: 'AVAILABLE' });
+    expect(pastCreate.status).toBe(400);
+
+    const futureDate = '2027-01-15';
+    const addSlotsRes = await supertest(app)
+      .post(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ date: futureDate, hours: ['18:00', '19:00'], status: 'AVAILABLE' });
+    expect(addSlotsRes.status).toBe(201);
+    expect(addSlotsRes.body.data.createdCount).toBe(2);
+
+    // Duplicate hour rejected with 409
+    const dupSlotRes = await supertest(app)
+      .post(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ date: futureDate, hours: ['18:00'], status: 'AVAILABLE' });
+    expect(dupSlotRes.status).toBe(409);
+
+    // Booked slot cannot be deleted; eligible slot can be deleted
+    const addedSlots = Array.from(slots.values()).filter((s) =>
+      s.startTime.toISOString().startsWith(futureDate)
+    );
+    expect(addedSlots.length).toBe(2);
+    slots.set(addedSlots[0].id, { ...addedSlots[0], status: 'BOOKED' });
+
+    const deleteBookedRes = await supertest(app)
+      .delete(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ slotIds: [addedSlots[0].id] });
+    expect(deleteBookedRes.status).toBe(409);
+
+    const deleteEligibleRes = await supertest(app)
+      .delete(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({ slotIds: [addedSlots[1].id] });
+    expect(deleteEligibleRes.status).toBe(200);
+
+    // 8. Equipment CRUD & ownership check
+    const eqRes = await supertest(app)
+      .post(`/api/v1/owner/studios/${studioId}/equipment`)
+      .set('Authorization', `Bearer ${ownerAToken}`)
+      .send({
+        name: 'Godox AD600 Pro',
+        price: 50000,
+        pricingType: 'PER_SESSION',
+        availableQuantity: 2
+      });
+    expect(eqRes.status).toBe(201);
+    const equipmentId = eqRes.body.data.id as string;
+
+    const eqCrossOwner = await supertest(app)
+      .patch(`/api/v1/owner/studios/${studioId}/equipment/${equipmentId}`)
+      .set('Authorization', `Bearer ${ownerBToken}`)
+      .send({ price: 60000 });
+    expect(eqCrossOwner.status).toBe(403);
+
+    const eqDeleteRes = await supertest(app)
+      .delete(`/api/v1/owner/studios/${studioId}/equipment/${equipmentId}`)
+      .set('Authorization', `Bearer ${ownerAToken}`);
+    expect(eqDeleteRes.status).toBe(200);
   });
 });
