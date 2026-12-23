@@ -3,7 +3,9 @@
 import {
   BadgeCheck,
   Building2,
+  CalendarCheck2,
   Camera,
+  Compass,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -31,6 +33,23 @@ export function Sidebar() {
 
   const navItems = [
     { name: 'Overview', href: '/dashboard', icon: LayoutDashboard, visible: true },
+    {
+      name: 'Explore Studios',
+      href: '/explore',
+      icon: Compass,
+      visible: user?.role === 'CREATOR',
+    },
+    {
+      name:
+        user?.role === 'ADMIN'
+          ? 'All Bookings'
+          : user?.role === 'STUDIO_OWNER'
+            ? 'Studio Bookings'
+            : 'My Bookings',
+      href: '/dashboard/bookings',
+      icon: CalendarCheck2,
+      visible: true,
+    },
     {
       name: 'My Studios & Rooms',
       href: '/dashboard/studios',

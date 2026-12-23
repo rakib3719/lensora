@@ -204,7 +204,7 @@ function ProfilePageContent() {
   const mediaBusy = uploadAvatarMutation.isPending || deleteAvatarMutation.isPending;
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       {/* Editorial Header + Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1.5">

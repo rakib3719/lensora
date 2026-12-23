@@ -403,7 +403,7 @@ export default function NewStudioPage() {
   const previewCover = coverImage?.imageUrl ?? images[0]?.imageUrl ?? null;
 
   return (
-    <div className="max-w-5xl space-y-7 pb-12">
+    <div className="max-w-5xl mx-auto space-y-7 pb-12">
       {/* Header */}
       <div className="space-y-3">
         <Link

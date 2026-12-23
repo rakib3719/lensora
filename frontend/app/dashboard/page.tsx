@@ -522,28 +522,58 @@ export default function DashboardPage() {
 
       {/* CREATOR OVERVIEW */}
       {user?.role === 'CREATOR' && (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          <StatCard
-            label="Account Role"
-            value="Creator"
-            sublabel="Book Dhaka photo, podcast & video studios hourly"
-            icon={Camera}
-            accent="orange"
-          />
-          <StatCard
-            label="Email Status"
-            value={user.isEmailVerified ? 'Verified' : 'Unverified'}
-            sublabel={user.email}
-            icon={BadgeCheck}
-            accent={user.isEmailVerified ? 'emerald' : 'amber'}
-          />
-          <StatCard
-            label="Profile Media"
-            value={user.avatarUrl ? 'Uploaded' : 'No Photo'}
-            sublabel="Upload or update your profile photo via Cloudflare R2"
-            icon={Sparkles}
-            accent="orange"
-          />
+        <div className="space-y-5">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <StatCard
+              label="Account Role"
+              value="Creator"
+              sublabel="Book Dhaka photo, podcast & video studios hourly"
+              icon={Camera}
+              accent="orange"
+            />
+            <StatCard
+              label="Email Status"
+              value={user.isEmailVerified ? 'Verified' : 'Unverified'}
+              sublabel={user.email}
+              icon={BadgeCheck}
+              accent={user.isEmailVerified ? 'emerald' : 'amber'}
+            />
+            <StatCard
+              label="Profile Media"
+              value={user.avatarUrl ? 'Uploaded' : 'No Photo'}
+              sublabel="Upload or update your profile photo via Cloudflare R2"
+              icon={Sparkles}
+              accent="orange"
+            />
+          </div>
+
+          <div className="rounded-3xl border border-[#292929] bg-[#171717] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-[#FAFAFA]">
+                Ready for your next production in Dhaka?
+              </h2>
+              <p className="text-xs text-[#A3A3A3] mt-1">
+                Explore approved studios, reserve hourly slots with 10-minute holds, and download
+                verified PDF receipts.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                href="/explore"
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold"
+              >
+                <span>Explore Studios</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                href="/dashboard/bookings"
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-[#292929] bg-[#0D0D0D] hover:border-[#FF6B2C]/60 text-xs font-medium text-[#FAFAFA]"
+              >
+                <CalendarCheck2 className="h-3.5 w-3.5 text-[#FF6B2C]" />
+                <span>My Bookings</span>
+              </Link>
+            </div>
+          </div>
         </div>
       )}
 
