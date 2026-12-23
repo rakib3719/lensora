@@ -127,3 +127,44 @@ export const requireApprovedOwner: RequestHandler = async (req, _res, next) => {
     next(error);
   }
 };
+
+/**
+ * Attaches req.user when a valid Bearer token for an active user is supplied,
+ * without failing when the request is unauthenticated or token has expired.
+ */
+export const optionalAuth: RequestHandler = async (req, _res, next) => {
+  try {
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) {
+      next();
+      return;
+    }
+
+    const jwtConfig = requireJwtConfig();
+    const payload = verifyAccessToken(token, jwtConfig.JWT_ACCESS_SECRET);
+    const prisma = getPrismaClient();
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        status: true,
+        emailVerifiedAt: true
+      }
+    });
+
+    if (user && user.status === 'ACTIVE') {
+      req.user = {
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        emailVerified: Boolean(user.emailVerifiedAt)
+      };
+    }
+  } catch {
+    // Public endpoints gracefully fall back to anonymous context
+  }
+  next();
+};
