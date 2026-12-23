@@ -306,12 +306,8 @@ export default function AdminUsersPage() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl sm:text-[2.1rem] font-semibold tracking-[-0.03em] text-[#F9F8F6] leading-tight">
-              User{' '}
-              <span className="font-editorial italic font-normal text-[1.12em] text-[#F5F2EB]">
-                Management
-              </span>
-              <span className="text-[#F26716]">.</span>
+            <h1 className="text-3xl sm:text-[2.1rem] font-semibold tracking-[-0.03em] text-[#FAFAFA] leading-tight">
+              User Management
             </h1>
             {stats && (
               <span className="inline-flex items-center rounded-full border border-white/12 bg-[#141418] px-3 py-1 text-xs font-medium tabular-nums text-[#D4D1CB]">
