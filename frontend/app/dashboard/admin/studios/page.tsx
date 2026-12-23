@@ -7,7 +7,6 @@ import {
   Clock3,
   DoorOpen,
   Eye,
-  Loader2,
   MapPin,
   PauseCircle,
   RefreshCw,
@@ -16,6 +15,8 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -139,7 +140,13 @@ export default function AdminStudiosPage() {
   if (meLoading) {
     return (
       <div className="min-h-[55vh] flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Loading studio governance..."
+          description="Verifying admin access"
+        />
       </div>
     );
   }
@@ -192,7 +199,11 @@ export default function AdminStudiosPage() {
           onClick={() => void refetch()}
           className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/12 bg-[#121216] hover:border-white/22 text-xs font-semibold text-[#F9F8F6] cursor-pointer self-start sm:self-auto"
         >
-          <RefreshCw className={cn('h-3.5 w-3.5 text-[#F26716]', isFetching && 'animate-spin')} />
+          {isFetching ? (
+            <LensoraLoader size="xs" tone="brand" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5 text-[#F26716]" />
+          )}
           <span>Refresh</span>
         </button>
       </div>
@@ -322,9 +333,14 @@ export default function AdminStudiosPage() {
         </div>
 
         {isLoading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-2 text-[#9E9AA0]">
-            <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
-            <p className="text-xs">Loading platform studios...</p>
+          <div className="py-16 flex items-center justify-center">
+            <LensoraLoader
+              layout="stacked"
+              size="lg"
+              tone="brand"
+              label="Loading platform studios..."
+              description="Reviewing listings and room status"
+            />
           </div>
         ) : studios.length === 0 ? (
           <div className="py-16 text-center space-y-1">
@@ -589,7 +605,7 @@ export default function AdminStudiosPage() {
               className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {updateStudioStatusMutation.isPending && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <LensoraLoader size="xs" tone="current" />
               )}
               <span>Confirm</span>
             </button>
@@ -651,7 +667,7 @@ export default function AdminStudiosPage() {
                   : 'bg-emerald-500 hover:bg-emerald-400 text-[#09090B]'
               )}
             >
-              {blockRoomMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {blockRoomMutation.isPending && <LensoraLoader size="xs" tone="current" />}
               <span>{roomBlockModal?.isBlocked ? 'Confirm Block Room' : 'Unblock Room'}</span>
             </button>
           </div>

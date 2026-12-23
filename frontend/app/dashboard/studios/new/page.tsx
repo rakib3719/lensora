@@ -11,7 +11,6 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Images,
-  Loader2,
   MapPin,
   Package,
   Plus,
@@ -21,6 +20,8 @@ import {
   UploadCloud,
   Users,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -82,7 +83,7 @@ export default function NewStudioPage() {
   const [roomName, setRoomName] = useState('Main Studio Room');
   const [roomDescription, setRoomDescription] = useState('');
   const [capacity, setCapacity] = useState('8');
-  const [hourlyRateBdt, setHourlyRateBdt] = useState('2500');
+  const [hourlyRateBdt, setHourlyRateBdt] = useState('25');
   const [roomActive, setRoomActive] = useState(true);
 
   // 4. Cover Image & Gallery + Drag-and-drop states
@@ -99,7 +100,7 @@ export default function NewStudioPage() {
   const [selectedFacilityIds, setSelectedFacilityIds] = useState<string[]>([]);
   const [equipmentDrafts, setEquipmentDrafts] = useState<CreateEquipmentPayload[]>([]);
   const [eqName, setEqName] = useState('');
-  const [eqPriceBdt, setEqPriceBdt] = useState('500');
+  const [eqPriceBdt, setEqPriceBdt] = useState('5');
   const [eqPricingType, setEqPricingType] = useState<EquipmentPricingType>('PER_SESSION');
   const [eqQuantity, setEqQuantity] = useState('1');
 
@@ -268,7 +269,7 @@ export default function NewStudioPage() {
     const priceBdt = Number(eqPriceBdt);
     const qty = Number(eqQuantity);
     if (!Number.isFinite(priceBdt) || priceBdt < 0) {
-      toast.error('Equipment price must be 0 BDT or higher.');
+      toast.error('Equipment price must be $0 USD or higher.');
       return;
     }
     if (!Number.isFinite(qty) || qty < 1) {
@@ -287,7 +288,7 @@ export default function NewStudioPage() {
       },
     ]);
     setEqName('');
-    setEqPriceBdt('500');
+    setEqPriceBdt('5');
     setEqQuantity('1');
   };
 
@@ -310,7 +311,7 @@ export default function NewStudioPage() {
     }
     const rateBdt = Number(hourlyRateBdt);
     if (!Number.isFinite(rateBdt) || rateBdt < 1) {
-      next.hourlyRate = 'Hourly rate must be at least 1 BDT.';
+      next.hourlyRate = 'Hourly rate must be at least $1 USD.';
     }
     const capNum = Number(capacity);
     if (!Number.isFinite(capNum) || capNum < 1 || capNum > 200) {
@@ -350,7 +351,7 @@ export default function NewStudioPage() {
           description: roomDescription.trim() || undefined,
           capacity: Math.round(capNum),
           hourlyRate: Math.round(rateBdt * 100),
-          currency: 'BDT',
+          currency: 'USD',
           isActive: roomActive,
           schedule,
         },
@@ -370,7 +371,13 @@ export default function NewStudioPage() {
   if (meLoading) {
     return (
       <div className="min-h-[55vh] flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Preparing studio builder..."
+          description="Loading your owner workspace"
+        />
       </div>
     );
   }
@@ -632,7 +639,7 @@ export default function NewStudioPage() {
                 3. Pricing &amp; Capacity (Primary Room)
               </h2>
               <p className="text-xs text-[#A3A3A3]">
-                Configure hourly BDT pricing, maximum crew size, and initial room status. You can
+                Configure hourly USD pricing, maximum crew size, and initial room status. You can
                 add more rooms anytime.
               </p>
             </div>
@@ -664,7 +671,7 @@ export default function NewStudioPage() {
 
             <div className="space-y-1.5">
               <label htmlFor="room-rate" className="block text-xs font-medium text-[#D4D4D4]">
-                Hourly Rate (BDT ৳) <span className="text-[#FF6B2C]">*</span>
+                Hourly Rate (USD $) <span className="text-[#FF6B2C]">*</span>
               </label>
               <input
                 id="room-rate"
@@ -683,7 +690,7 @@ export default function NewStudioPage() {
                 )}
               />
               <p className="text-[11px] text-[#737373]">
-                Preview: {formatBdtFromMinor(previewRateMinor)}/hour
+                Preview: {formatBdtFromMinor(previewRateMinor, 'USD')}/hour
               </p>
               {fieldErrors.hourlyRate && (
                 <p className="text-xs text-rose-400">{fieldErrors.hourlyRate}</p>
@@ -826,7 +833,7 @@ export default function NewStudioPage() {
               >
                 {isUploadingCover ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <LensoraLoader size="xs" tone="current" />
                     <span>Uploading Cover...</span>
                   </>
                 ) : (
@@ -872,7 +879,7 @@ export default function NewStudioPage() {
                 className="w-full rounded-xl border border-dashed border-[#38332F] hover:border-[#FF6B2C]/60 bg-[#121212] py-8 px-4 text-center space-y-2 transition-colors cursor-pointer"
               >
                 {isUploadingCover ? (
-                  <Loader2 className="h-7 w-7 animate-spin text-[#FF6B2C] mx-auto" />
+                  <LensoraLoader size="md" tone="brand" className="mx-auto" />
                 ) : (
                   <UploadCloud className="h-7 w-7 text-[#FF6B2C] mx-auto" />
                 )}
@@ -997,7 +1004,7 @@ export default function NewStudioPage() {
                     key={`uploading-${idx}`}
                     className="aspect-[4/3] rounded-xl border border-[#FF6B2C]/35 bg-[#171717] animate-pulse flex flex-col items-center justify-center gap-2"
                   >
-                    <Loader2 className="h-5 w-5 animate-spin text-[#FF6B2C]" />
+                    <LensoraLoader size="md" tone="brand" />
                     <span className="text-[11px] text-[#FF6B2C]">Uploading...</span>
                   </div>
                 ))}
@@ -1088,7 +1095,7 @@ export default function NewStudioPage() {
                 min={0}
                 value={eqPriceBdt}
                 onChange={(e) => setEqPriceBdt(e.target.value)}
-                placeholder="BDT price"
+                placeholder="USD price"
                 className="sm:col-span-2 h-10 rounded-xl bg-[#171717] border border-[#292929] px-3 text-xs text-[#FAFAFA]"
               />
               <select
@@ -1210,7 +1217,7 @@ export default function NewStudioPage() {
               </p>
               <div className="flex flex-wrap items-center gap-4 text-xs text-[#D4D4D4] pt-1">
                 <span className="font-semibold text-[#FF6B2C]">
-                  {formatBdtFromMinor(previewRateMinor)}/hr
+                  {formatBdtFromMinor(previewRateMinor, 'USD')}/hr
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3.5 w-3.5 text-[#A3A3A3]" />
@@ -1245,12 +1252,12 @@ export default function NewStudioPage() {
               >
                 {createStudioMutation.isPending ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <LensoraLoader size="sm" tone="current" />
                     <span>Creating Studio...</span>
                   </>
                 ) : isAnyUploading ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <LensoraLoader size="sm" tone="current" />
                     <span>Uploading Images...</span>
                   </>
                 ) : (

@@ -6,10 +6,11 @@ import {
   Camera,
   Check,
   Info,
-  Loader2,
   Shield,
   UserCog,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import React, { useState } from 'react';
 
 import { RoleBadge } from '@/components/admin/users/user-badges';
@@ -250,7 +251,7 @@ export function ChangeRoleDialog({
             onClick={handleSave}
             className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-xs font-semibold transition-colors shadow-[0_10px_28px_-12px_rgba(242,103,22,0.8)] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isSubmitting && <LensoraLoader size="xs" tone="current" />}
             <span>Confirm Role Change</span>
           </button>
         </div>

@@ -9,7 +9,6 @@ import {
   Clock3,
   DoorOpen,
   Heart,
-  Loader2,
   MapPin,
   Minus,
   Package,
@@ -20,6 +19,8 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -254,9 +255,14 @@ export default function PublicStudioDetailPage() {
     return (
       <div className="min-h-screen bg-[#0D0D0D] text-[#FAFAFA]">
         <PublicNavbar />
-        <div className="max-w-[1400px] mx-auto px-5 py-20 flex flex-col items-center gap-3 text-[#A3A3A3]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-          <p className="text-sm">Loading studio details &amp; live slots...</p>
+        <div className="max-w-[1400px] mx-auto px-5 py-20 flex items-center justify-center">
+          <LensoraLoader
+            layout="stacked"
+            size="lg"
+            tone="brand"
+            label="Loading studio details & live slots..."
+            description="Checking rooms, equipment and availability"
+          />
         </div>
       </div>
     );
@@ -538,9 +544,13 @@ export default function PublicStudioDetailPage() {
 
               {/* Hourly Slot Selector */}
               {availLoading ? (
-                <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#A3A3A3]">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#FF6B2C]" />
-                  Loading live slots...
+                <div className="py-8 flex items-center justify-center">
+                  <LensoraLoader
+                    size="sm"
+                    tone="brand"
+                    label="Loading live slots..."
+                    labelClassName="text-xs text-[#A3A3A3]"
+                  />
                 </div>
               ) : (availability?.slots.length ?? 0) === 0 ? (
                 <div className="rounded-xl border border-[#292929] bg-[#0D0D0D] p-6 text-center text-xs text-[#A3A3A3]">
@@ -704,7 +714,7 @@ export default function PublicStudioDetailPage() {
                   onClick={handleProceedToStripe}
                   className="w-full h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  {createCheckoutMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {createCheckoutMutation.isPending && <LensoraLoader size="sm" tone="current" />}
                   <span>Pay with Stripe Sandbox</span>
                 </button>
 
@@ -775,7 +785,7 @@ export default function PublicStudioDetailPage() {
                   onClick={handleBookNow}
                   className="w-full h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
                 >
-                  {createHoldMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {createHoldMutation.isPending && <LensoraLoader size="sm" tone="current" />}
                   <span>{user ? 'Book Now' : 'Log in to Book'}</span>
                 </button>
 

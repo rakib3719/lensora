@@ -35,7 +35,7 @@ const HOW_IT_WORKS_STEPS = [
     step: '01',
     title: 'Choose space & hours',
     description:
-      'Filter verified Dhaka studios by neighborhood, room capacity, equipment, and hourly BDT rates.',
+      'Filter verified Dhaka studios by neighborhood, room capacity, equipment, and hourly USD rates.',
     icon: MapPin,
   },
   {
@@ -58,7 +58,7 @@ export default function HomePage() {
   const router = useRouter();
   const { data: categories = [], isLoading: categoriesLoading } = useStudioCategories();
   const { data: featuredRes, isLoading: featuredLoading } = usePublicStudios({
-    sort: 'featured',
+    sort: 'newest',
     limit: 6,
   });
 
@@ -147,7 +147,7 @@ export default function HomePage() {
 
               <p className="text-base sm:text-lg text-[#C3BDB7] max-w-lg leading-relaxed">
                 Book photo, podcast and recording studios by the hour. Verified Dhaka spaces with
-                transparent BDT rates and live slot availability.
+                transparent USD rates and live slot availability.
               </p>
 
               {/* Public Search Bar routing directly to /explore */}
@@ -376,7 +376,7 @@ export default function HomePage() {
               </div>
               <div className="inline-flex items-center gap-2 text-xs text-[#A3A3A3]">
                 <ShieldCheck className="h-4 w-4 text-[#FF6B2C]" />
-                <span>Asia/Dhaka local scheduling • BDT hourly pricing</span>
+                <span>Asia/Dhaka local scheduling • USD hourly pricing</span>
               </div>
             </div>
 

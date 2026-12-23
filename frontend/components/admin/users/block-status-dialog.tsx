@@ -1,6 +1,8 @@
 'use client';
 
-import { Ban, CheckCircle2, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Ban, CheckCircle2, ShieldAlert, ShieldCheck } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import React from 'react';
 
 import {
@@ -145,7 +147,7 @@ export function BlockStatusDialog({
                 : 'inline-flex items-center justify-center gap-2 h-10 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#09090B] text-xs font-semibold transition-colors shadow-[0_10px_28px_-12px_rgba(16,185,129,0.8)] disabled:opacity-50 cursor-pointer'
             }
           >
-            {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {isSubmitting && <LensoraLoader size="xs" tone="current" />}
             <span>{isBlocking ? 'Confirm Block User' : 'Restore User Access'}</span>
           </button>
         </div>

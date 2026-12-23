@@ -1,6 +1,8 @@
 'use client';
 
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
@@ -67,7 +69,7 @@ function AuthCallbackContent() {
   return (
     <div className="rounded-3xl border border-white/10 bg-[#111114]/90 p-8 text-center space-y-4">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F26716]/15 border border-[#F26716]/30 text-[#F26716]">
-        <Loader2 className="h-6 w-6 animate-spin" />
+        <LensoraLoader size="md" tone="current" />
       </div>
       <div className="space-y-1">
         <h1 className="text-xl font-semibold text-[#F9F8F6]">Completing sign-in</h1>
@@ -82,7 +84,7 @@ export default function AuthCallbackPage() {
     <Suspense
       fallback={
         <div className="rounded-3xl border border-white/10 bg-[#111114]/90 p-8 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[#F26716]" />
+          <LensoraLoader size="md" tone="brand" />
         </div>
       }
     >

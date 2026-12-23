@@ -229,6 +229,13 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
     return { alreadyConfirmed: true, bookingId: payment.bookingId };
   }
 
+  if (params.bookingId && payment.bookingId !== params.bookingId) {
+    throw new AppError(400, 'Payment record does not belong to the specified booking.');
+  }
+  if (payment.providerSessionId && payment.providerSessionId !== params.sessionId) {
+    throw new AppError(400, 'Stripe Checkout session does not match the payment record.');
+  }
+
   if (params.amountTotal !== null && params.amountTotal !== payment.amount) {
     throw new AppError(400, 'Verified Stripe payment amount mismatch.');
   }
@@ -579,14 +586,27 @@ export const verifyStripeSessionStatusForCreator = async (params: {
   const { stripe } = getStripeClient();
   const session = await stripe.checkout.sessions.retrieve(params.sessionId);
 
+  if (session.metadata?.bookingId && session.metadata.bookingId !== params.bookingId) {
+    throw new AppError(403, 'Stripe Checkout session does not belong to this booking.');
+  }
+
+  const prisma = getPrismaClient();
+  const payment = await prisma.payment.findFirst({
+    where: { providerSessionId: session.id, bookingId: params.bookingId },
+    select: { id: true }
+  });
+  if (!payment) {
+    throw new AppError(403, 'Stripe Checkout session does not belong to this booking.');
+  }
+
   if (session.payment_status === 'paid') {
     await fulfillVerifiedCheckoutPayment({
       sessionId: session.id,
       paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
       amountTotal: session.amount_total,
       currency: session.currency,
-      bookingId: session.metadata?.bookingId,
-      paymentId: session.metadata?.paymentId
+      bookingId: params.bookingId,
+      paymentId: payment.id
     });
   }
 

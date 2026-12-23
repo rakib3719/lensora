@@ -7,13 +7,14 @@ import {
   Check,
   Eye,
   EyeOff,
-  Loader2,
   Lock,
   Mail,
   MapPin,
   Sparkles,
   User,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useMemo, useState } from 'react';
@@ -429,7 +430,7 @@ function RegisterFormContent() {
           >
             {registerMutation.isPending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <LensoraLoader size="sm" tone="current" />
                 <span>Creating account...</span>
               </>
             ) : (
@@ -470,7 +471,7 @@ export default function RegisterPage() {
     <Suspense
       fallback={
         <div className="w-full rounded-3xl border border-white/10 bg-[#111114]/90 p-8 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[#F26716]" />
+          <LensoraLoader size="md" tone="brand" />
         </div>
       }
     >

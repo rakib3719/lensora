@@ -16,6 +16,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -328,7 +330,11 @@ export default function AdminUsersPage() {
             onClick={handleRefresh}
             className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-white/12 bg-[#121216] hover:bg-[#17171D] hover:border-white/22 text-xs font-semibold text-[#F9F8F6] transition-all cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5 text-[#F26716]', isFetching && 'animate-spin')} />
+            {isFetching ? (
+              <LensoraLoader size="xs" tone="brand" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 text-[#F26716]" />
+            )}
             <span>{isFetching ? 'Refreshing…' : 'Refresh'}</span>
           </button>
         </div>

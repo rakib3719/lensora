@@ -1,6 +1,8 @@
 'use client';
 import { useState } from 'react';
-import { Landmark, Loader2, WalletCards } from 'lucide-react';
+import { Landmark, WalletCards } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { toast } from 'sonner';
 import { useRequestWithdrawal, useWallet } from '@/hooks/use-wallet';
 const money = (v: number) =>
@@ -13,7 +15,7 @@ export default function WalletPage() {
   if (isLoading)
     return (
       <div className="py-24 flex justify-center">
-        <Loader2 className="animate-spin text-[#FF6B2C]" />
+        <LensoraLoader layout="stacked" size="lg" tone="brand" label="Loading wallet..." />
       </div>
     );
   if (!data) return null;

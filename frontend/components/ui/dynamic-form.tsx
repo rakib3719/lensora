@@ -19,7 +19,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2, UploadCloud, X } from 'lucide-react';
+import { UploadCloud, X } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Image from 'next/image';
 
 export type FormFieldConfig = {
@@ -242,7 +244,7 @@ export function DynamicForm<T extends z.ZodType<any, any>>({
       </div>
 
       <Button type="submit" disabled={isLoading} className="w-full h-11">
-        {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        {isLoading && <LensoraLoader size="sm" tone="current" className="mr-2" />}
         {submitText}
       </Button>
     </form>

@@ -4,6 +4,7 @@ import {
   requireApprovedOwner,
   verifyAdmin,
   verifyAuth,
+  verifyCreator,
   verifyStudioOwner
 } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
@@ -27,8 +28,13 @@ const bookingsRouter = Router();
 
 bookingsRouter.use(verifyAuth);
 
-bookingsRouter.post('/hold', validateRequest(createBookingHoldSchema), holdBookingSlots);
-bookingsRouter.get('/my', validateRequest(listBookingsQuerySchema), getMyBookings);
+bookingsRouter.post(
+  '/hold',
+  verifyCreator,
+  validateRequest(createBookingHoldSchema),
+  holdBookingSlots
+);
+bookingsRouter.get('/my', verifyCreator, validateRequest(listBookingsQuerySchema), getMyBookings);
 bookingsRouter.get(
   '/owner',
   verifyStudioOwner,

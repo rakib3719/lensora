@@ -173,7 +173,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
       description: 'Corner cove cyclorama bay',
       capacity: 10,
       hourlyRate: 250000, // 2500 BDT/hr
-      currency: 'BDT',
+      currency: 'USD',
       isActive: true,
       isBlockedByAdmin: false,
       adminBlockReason: null,
@@ -335,6 +335,40 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
             });
           }
         ),
+        createMany: jest.fn(
+          async ({
+            data,
+            skipDuplicates
+          }: {
+            data: Array<{
+              roomId: string;
+              startTime: Date;
+              endTime: Date;
+              status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'BLOCKED';
+            }>;
+            skipDuplicates?: boolean;
+          }) => {
+            let count = 0;
+            for (const item of data) {
+              const exists = slots.some(
+                (s) =>
+                  s.roomId === item.roomId && s.startTime.getTime() === item.startTime.getTime()
+              );
+              if (exists && skipDuplicates) continue;
+              slots.push({
+                id: crypto.randomUUID(),
+                roomId,
+                startTime: item.startTime,
+                endTime: item.endTime,
+                status: item.status,
+                heldUntil: null,
+                currentBookingId: null
+              });
+              count += 1;
+            }
+            return { count };
+          }
+        ),
         updateMany: jest.fn(
           async ({
             where,
@@ -385,6 +419,12 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
       },
       bookingEquipment: {
         findMany: jest.fn(async () => [])
+      },
+      ownerWallet: {
+        upsert: jest.fn(async () => ({ id: 'wallet-test' }))
+      },
+      walletTransaction: {
+        create: jest.fn(async () => ({}))
       },
       booking: {
         findMany: jest.fn(async ({ where }: { where: { status?: string; creatorId?: string } }) => {
@@ -501,6 +541,9 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
           payments.set(rec.id, rec);
           return rec;
         }),
+        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+          return payments.get(where.id) ?? null;
+        }),
         findFirst: jest.fn(
           async ({ where }: { where: { providerSessionId?: string; id?: string } }) => {
             for (const p of payments.values()) {
@@ -597,7 +640,48 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
     expect(exploreRes.body.data.studios).toHaveLength(1);
     expect(exploreRes.body.data.studios[0].startingHourlyRate).toBe(250000);
 
-    // Concurrent race: Creator 1 & Creator 2 try to reserve 10:00-12:00 simultaneously
+    const ownerToken = signTestToken(db.ids.ownerId, 'owner@lensora.test', 'STUDIO_OWNER');
+
+    // Role guards: owners cannot hold/checkout, creators cannot enter owner/admin routes
+    const ownerHold = await supertest(app)
+      .post('/api/v1/bookings/hold')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        roomId: db.ids.roomId,
+        date: db.ids.futureDate,
+        startHours: ['10:00'],
+        equipment: []
+      });
+    expect(ownerHold.status).toBe(403);
+
+    const ownerCheckout = await supertest(app)
+      .post('/api/v1/payments/checkout')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ bookingId: crypto.randomUUID() });
+    expect(ownerCheckout.status).toBe(403);
+
+    const creatorAdminUsers = await supertest(app)
+      .get('/api/v1/admin/users')
+      .set('Authorization', `Bearer ${token1}`);
+    expect(creatorAdminUsers.status).toBe(403);
+
+    const creatorAdminStudios = await supertest(app)
+      .get('/api/v1/admin/studios')
+      .set('Authorization', `Bearer ${token1}`);
+    expect(creatorAdminStudios.status).toBe(403);
+
+    const ownerAdminBookings = await supertest(app)
+      .get('/api/v1/bookings/admin')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerAdminBookings.status).toBe(403);
+
+    const creatorOwnerBookings = await supertest(app)
+      .get('/api/v1/bookings/owner')
+      .set('Authorization', `Bearer ${token1}`);
+    expect(creatorOwnerBookings.status).toBe(403);
+
+    // Pending payments are intentionally non-exclusive: Creator 1 & Creator 2 can both
+    // start checkout for 10:00-12:00; verified payment later settles exactly one booking.
     const payload = {
       roomId: db.ids.roomId,
       date: db.ids.futureDate,
@@ -616,29 +700,36 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
         .send(payload)
     ]);
 
-    const statuses = [res1.status, res2.status].sort();
-    expect(statuses).toEqual([201, 409]);
+    expect(res1.status).toBe(201);
+    expect(res2.status).toBe(201);
 
-    const winnerRes = res1.status === 201 ? res1 : res2;
-    const loserRes = res1.status === 409 ? res1 : res2;
-    const winnerToken = res1.status === 201 ? token1 : token2;
-    const loserToken = res1.status === 409 ? token1 : token2;
+    const winnerRes = res1;
+    const winnerToken = token1;
+    const loserToken = token2;
 
-    // Server-side BDT quote: 2h * 2500 BDT + 500 BDT session light = 550,000 paisa (5,500 BDT)
+    // Server-side USD quote: 2h * $2500 + $500 session light = 550,000 cents ($5,500)
     expect(winnerRes.body.data.totalAmount).toBe(550000);
-    // Loser gets 409 + next consecutive opening 12:00-14:00
-    expect(loserRes.body.details.nextAvailable).toEqual(
-      expect.objectContaining({
-        date: db.ids.futureDate,
-        startHour: '12:00',
-        endHour: '14:00',
-        hours: ['12:00', '13:00']
-      })
-    );
 
     const bookingId = winnerRes.body.data.id as string;
 
-    // Cross-creator payment & receipt blocked (403)
+    // Cross-creator booking details, cancel, payment, verify-session & receipt blocked (403)
+    const crossDetails = await supertest(app)
+      .get(`/api/v1/bookings/${bookingId}`)
+      .set('Authorization', `Bearer ${loserToken}`);
+    expect(crossDetails.status).toBe(403);
+
+    const crossCancel = await supertest(app)
+      .post(`/api/v1/bookings/${bookingId}/cancel`)
+      .set('Authorization', `Bearer ${loserToken}`)
+      .send({ reason: 'Attempting to cancel another creator booking.' });
+    expect(crossCancel.status).toBe(403);
+
+    const crossVerifySession = await supertest(app)
+      .post('/api/v1/payments/verify-session')
+      .set('Authorization', `Bearer ${loserToken}`)
+      .send({ bookingId, sessionId: 'cs_test_not_owned' });
+    expect(crossVerifySession.status).toBe(403);
+
     const crossPayment = await supertest(app)
       .post('/api/v1/payments/checkout')
       .set('Authorization', `Bearer ${loserToken}`)
@@ -650,6 +741,27 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
       .set('Authorization', `Bearer ${loserToken}`);
     expect(crossReceipt.status).toBe(403);
 
+    // Booking lists are isolated by creator; the owning studio owner may view the booking
+    const loserMyBookings = await supertest(app)
+      .get('/api/v1/bookings/my')
+      .set('Authorization', `Bearer ${loserToken}`);
+    expect(loserMyBookings.status).toBe(200);
+    expect(loserMyBookings.body.data).toHaveLength(1);
+    expect(loserMyBookings.body.data[0].id).toBe(res2.body.data.id);
+    expect(loserMyBookings.body.data[0].id).not.toBe(bookingId);
+
+    const winnerMyBookings = await supertest(app)
+      .get('/api/v1/bookings/my')
+      .set('Authorization', `Bearer ${winnerToken}`);
+    expect(winnerMyBookings.status).toBe(200);
+    expect(winnerMyBookings.body.data).toHaveLength(1);
+    expect(winnerMyBookings.body.data[0].id).toBe(bookingId);
+
+    const ownerBookingDetails = await supertest(app)
+      .get(`/api/v1/bookings/${bookingId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerBookingDetails.status).toBe(200);
+
     // Seed pending payment record as if checkout session created & simulate verified Stripe webhook
     const paymentRow = db.prismaMock.payment as {
       create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
@@ -659,7 +771,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
         bookingId,
         paymentReference: 'PAY-LNS-TEST01',
         amount: 550000,
-        currency: 'BDT'
+        currency: 'USD'
       }
     });
     const sessionId = 'cs_test_webhook_session_01';
@@ -677,7 +789,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
           payment_status: 'paid',
           payment_intent: 'pi_test_001',
           amount_total: 550000,
-          currency: 'bdt',
+          currency: 'usd',
           metadata: { bookingId, paymentId: createdPay.id }
         }
       }
@@ -714,6 +826,21 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
     expect(webhookDup.status).toBe(200);
     expect(webhookDup.body.duplicate).toBe(true);
     expect(creatorEmailSpy).toHaveBeenCalledTimes(1);
+
+    // An unavailable slot now gets 409 with the next consecutive opening 12:00-14:00
+    const conflictRes = await supertest(app)
+      .post('/api/v1/bookings/hold')
+      .set('Authorization', `Bearer ${token2}`)
+      .send(payload);
+    expect(conflictRes.status).toBe(409);
+    expect(conflictRes.body.details.nextAvailable).toEqual(
+      expect.objectContaining({
+        date: db.ids.futureDate,
+        startHour: '12:00',
+        endHour: '14:00',
+        hours: ['12:00', '13:00']
+      })
+    );
 
     // Downloadable PDF receipt returns %PDF-1.4
     const pdfRes = await supertest(app)

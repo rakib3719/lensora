@@ -7,15 +7,16 @@ import {
   ChevronRight,
   Clock3,
   Filter,
-  Loader2,
   MapPin,
   Search,
   SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { useRouter, useSearchParams } from 'next/navigation';
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PublicNavbar } from '@/components/public/public-navbar';
 import { StudioCard } from '@/components/public/studio-card';
@@ -51,8 +52,13 @@ function ExploreContent() {
   );
   const [page, setPage] = useState(Math.max(1, Number(searchParams.get('page')) || 1));
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const isInitialDebounce = useRef(true);
 
   useEffect(() => {
+    if (isInitialDebounce.current) {
+      isInitialDebounce.current = false;
+      return;
+    }
     const t = setTimeout(() => {
       setDebouncedQ(qInput.trim());
       setDebouncedEquipment(equipmentInput.trim());
@@ -62,33 +68,14 @@ function ExploreContent() {
   }, [qInput, equipmentInput]);
 
   useEffect(() => {
-    const next = new URLSearchParams();
-    if (debouncedQ) next.set('q', debouncedQ);
-    if (area) next.set('area', area);
-    if (category) next.set('category', category);
-    if (date) next.set('date', date);
-    if (duration) next.set('duration', duration);
-    if (capacity) next.set('capacity', capacity);
-    if (maxPriceBdt) next.set('maxPriceBdt', maxPriceBdt);
-    if (debouncedEquipment) next.set('equipment', debouncedEquipment);
-    if (sort !== 'featured') next.set('sort', sort);
-    if (page > 1) next.set('page', String(page));
-
-    const qs = next.toString();
-    router.replace(qs ? `/explore?${qs}` : '/explore', { scroll: false });
-  }, [
-    debouncedQ,
-    area,
-    category,
-    date,
-    duration,
-    capacity,
-    maxPriceBdt,
-    debouncedEquipment,
-    sort,
-    page,
-    router,
-  ]);
+    const syncPageFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const nextPage = Math.max(1, Number(params.get('page')) || 1);
+      setPage((current) => (current === nextPage ? current : nextPage));
+    };
+    window.addEventListener('popstate', syncPageFromLocation);
+    return () => window.removeEventListener('popstate', syncPageFromLocation);
+  }, []);
 
   const maxPriceMinor =
     maxPriceBdt && Number(maxPriceBdt) > 0 ? Math.round(Number(maxPriceBdt) * 100) : undefined;
@@ -109,6 +96,55 @@ function ExploreContent() {
 
   const studios = data?.data.studios ?? [];
   const meta = data?.meta;
+  const currentPage = meta?.page ?? page;
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (debouncedQ) next.set('q', debouncedQ);
+    if (area) next.set('area', area);
+    if (category) next.set('category', category);
+    if (date) next.set('date', date);
+    if (duration) next.set('duration', duration);
+    if (capacity) next.set('capacity', capacity);
+    if (maxPriceBdt) next.set('maxPriceBdt', maxPriceBdt);
+    if (debouncedEquipment) next.set('equipment', debouncedEquipment);
+    if (sort !== 'featured') next.set('sort', sort);
+    if (currentPage > 1) next.set('page', String(currentPage));
+
+    const qs = next.toString();
+    router.replace(qs ? `/explore?${qs}` : '/explore', { scroll: false });
+  }, [
+    debouncedQ,
+    area,
+    category,
+    date,
+    duration,
+    capacity,
+    maxPriceBdt,
+    debouncedEquipment,
+    sort,
+    currentPage,
+    router,
+  ]);
+
+  const visiblePages = useMemo(() => {
+    const total = meta?.totalPages ?? 1;
+    if (total <= 5) {
+      return Array.from({ length: total }, (_, idx) => idx + 1);
+    }
+    const start = Math.max(1, Math.min(currentPage - 2, total - 4));
+    return Array.from({ length: 5 }, (_, idx) => start + idx);
+  }, [meta?.totalPages, currentPage]);
+
+  const goToPage = (nextPage: number) => {
+    if (!meta) return;
+    const clamped = Math.max(1, Math.min(nextPage, meta.totalPages));
+    if (clamped === currentPage) return;
+    setPage(clamped);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const hasActiveFilters = Boolean(
     debouncedQ ||
@@ -154,7 +190,7 @@ function ExploreContent() {
               Browse bookable creative rooms
             </h1>
             <p className="text-sm text-[#A3A3A3]">
-              Live Dhaka availability, verified BDT hourly pricing, and equipment add-ons. No login
+              Live Dhaka availability, verified USD hourly pricing, and equipment add-ons. No login
               needed to explore.
             </p>
           </div>
@@ -306,15 +342,15 @@ function ExploreContent() {
 
             <input
               type="number"
-              min="500"
-              step="100"
+              min="1"
+              step="1"
               value={maxPriceBdt}
               onChange={(e) => {
                 setMaxPriceBdt(e.target.value);
                 setPage(1);
               }}
-              placeholder="Max rate (BDT/hr)"
-              aria-label="Maximum hourly price in BDT"
+              placeholder="Max rate (USD/hr)"
+              aria-label="Maximum hourly price in USD"
               className="w-full h-10 rounded-xl bg-[#0D0D0D] border border-[#292929] px-3 text-xs text-[#FAFAFA] placeholder:text-[#737373] focus:outline-none focus:border-[#FF6B2C]"
             />
 
@@ -342,13 +378,24 @@ function ExploreContent() {
         {/* Results Meta Strip */}
         <div className="flex items-center justify-between text-xs text-[#A3A3A3]">
           <span>
-            {isLoading
-              ? 'Loading verified studios...'
-              : `Showing ${studios.length} of ${meta?.total ?? 0} verified studio${meta?.total === 1 ? '' : 's'}`}
+            {isLoading ? (
+              <LensoraLoader
+                size="xs"
+                tone="muted"
+                label="Loading verified studios..."
+                labelClassName="text-xs font-normal text-[#A3A3A3]"
+              />
+            ) : studios.length > 0 && meta ? (
+              `Showing ${(meta.page - 1) * meta.limit + 1}–${
+                (meta.page - 1) * meta.limit + studios.length
+              } of ${meta.total} verified studio${meta.total === 1 ? '' : 's'}`
+            ) : (
+              `Showing 0 of ${meta?.total ?? 0} verified studios`
+            )}
           </span>
           {isFetching && !isLoading && (
             <span className="inline-flex items-center gap-1.5 text-[#FF6B2C]">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <LensoraLoader size="xs" tone="current" />
               Updating results...
             </span>
           )}
@@ -391,28 +438,48 @@ function ExploreContent() {
 
         {/* Pagination */}
         {meta && meta.totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3 pt-4">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
             <button
               type="button"
-              disabled={!meta.hasPrevPage}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#292929] bg-[#171717] text-xs font-medium text-[#FAFAFA] disabled:opacity-40 cursor-pointer"
+              disabled={!meta.hasPrevPage || isFetching}
+              onClick={() => goToPage(currentPage - 1)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#292929] bg-[#171717] text-xs font-medium text-[#FAFAFA] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               Previous
             </button>
-            <span className="text-xs text-[#A3A3A3] tabular-nums">
-              Page {meta.page} of {meta.totalPages}
-            </span>
+            {visiblePages.map((pageNumber) => {
+              const active = pageNumber === currentPage;
+              return (
+                <button
+                  key={pageNumber}
+                  type="button"
+                  disabled={isFetching}
+                  onClick={() => goToPage(pageNumber)}
+                  aria-label={`Go to page ${pageNumber}`}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex items-center justify-center h-9 min-w-9 px-2.5 rounded-xl border text-xs font-semibold tabular-nums transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                    active
+                      ? 'border-[#FF6B2C] bg-[#FF6B2C] text-[#0D0D0D]'
+                      : 'border-[#292929] bg-[#171717] text-[#D4D4D4] hover:border-[#FF6B2C]/60 hover:text-[#FAFAFA]'
+                  }`}
+                >
+                  {pageNumber}
+                </button>
+              );
+            })}
             <button
               type="button"
-              disabled={!meta.hasNextPage}
-              onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#292929] bg-[#171717] text-xs font-medium text-[#FAFAFA] disabled:opacity-40 cursor-pointer"
+              disabled={!meta.hasNextPage || isFetching}
+              onClick={() => goToPage(currentPage + 1)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-[#292929] bg-[#171717] text-xs font-medium text-[#FAFAFA] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               Next
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
+            <span className="w-full sm:w-auto text-center text-[11px] text-[#737373] tabular-nums sm:ml-2">
+              Page {currentPage} of {meta.totalPages}
+            </span>
           </div>
         )}
       </main>
@@ -425,7 +492,13 @@ export default function ExplorePage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#0D0D0D] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
+          <LensoraLoader
+            layout="stacked"
+            size="lg"
+            tone="brand"
+            label="Finding Dhaka studios..."
+            description="Loading approved spaces for you"
+          />
         </div>
       }
     >

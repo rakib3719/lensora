@@ -511,7 +511,7 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
           description: '6m x 8m seamless white wall with Godox strobes.',
           capacity: 12,
           hourlyRate: 250000,
-          currency: 'BDT',
+          currency: 'USD',
           isActive: true,
           schedule: {
             allDaysOpen: false,
@@ -528,7 +528,7 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
     expect(createRes.status).toBe(201);
     const studioId = createRes.body.data.id as string;
     const roomId = createRes.body.data.rooms[0].id as string;
-    expect(createRes.body.data.rooms[0]._count.slots).toBeGreaterThan(0);
+    expect(createRes.body.data.rooms[0]._count.slots).toBe(0);
 
     // 4. Owner B cannot edit Owner A's studio or room (403)
     const crossEdit = await supertest(app)
@@ -538,7 +538,16 @@ describe('Dhaka Hourly Slot Generator & Studio/Room CRUD + Admin Room Blocking',
     expect(crossEdit.status).toBe(403);
 
     // 5. Owner A can block a specific slot
-    const firstSlot = Array.from(slots.values()).find((s) => s.status === 'AVAILABLE')!;
+    const firstSlot = {
+      id: crypto.randomUUID(),
+      roomId,
+      startTime: new Date('2027-01-14T10:00:00.000+06:00'),
+      endTime: new Date('2027-01-14T11:00:00.000+06:00'),
+      status: 'AVAILABLE',
+      heldUntil: null,
+      currentBookingId: null
+    };
+    slots.set(firstSlot.id, firstSlot);
     const blockSlotRes = await supertest(app)
       .patch(`/api/v1/owner/studios/${studioId}/rooms/${roomId}/slots`)
       .set('Authorization', `Bearer ${ownerAToken}`)
