@@ -196,6 +196,40 @@ export const uploadPublicImageToR2 = async (params: {
   };
 };
 
+export const uploadSeedImageToR2 = async (params: {
+  key: string;
+  buffer: Buffer;
+}): Promise<UploadedR2Object> => {
+  const r2Cfg = requireR2PublicConfig();
+  const detectedMime = detectImageMimeFromBuffer(params.buffer);
+  if (!detectedMime || !ALLOWED_IMAGE_MIME_TYPES.has(detectedMime)) {
+    throw new AppError(400, `Unsupported seed image format for ${params.key}`);
+  }
+
+  const cleanKey = params.key.replace(/^\/+/, '');
+  const client = getR2Client(r2Cfg.R2_ENDPOINT, r2Cfg.R2_ACCESS_KEY_ID, r2Cfg.R2_SECRET_ACCESS_KEY);
+
+  await client.send(
+    new PutObjectCommand({
+      Bucket: r2Cfg.R2_PUBLIC_BUCKET_NAME,
+      Key: cleanKey,
+      Body: params.buffer,
+      ContentType: detectedMime,
+      CacheControl: 'public, max-age=31536000, immutable'
+    })
+  );
+
+  const publicBase = r2Cfg.R2_PUBLIC_URL.replace(/\/+$/, '');
+  return {
+    key: cleanKey,
+    url: `${publicBase}/${cleanKey}`,
+    bucket: r2Cfg.R2_PUBLIC_BUCKET_NAME,
+    visibility: 'public',
+    contentType: detectedMime,
+    size: params.buffer.length
+  };
+};
+
 export const uploadPrivateObjectToR2 = async (params: {
   buffer: Buffer;
   contentType: string;
@@ -315,6 +349,7 @@ export const safeDeletePublicUrlFromR2 = async (
 export const r2Storage = {
   uploadPublicImageToR2,
   uploadPrivateObjectToR2,
+  uploadSeedImageToR2,
   getPrivateSignedReadUrl,
   deleteObjectFromR2,
   extractPublicR2KeyFromUrl,
