@@ -9,6 +9,7 @@ import type {
   CreateRoomSlotsPayload,
   CreateStudioPayload,
   DeleteRoomSlotsPayload,
+  PublicStudiosFilterParams,
   StudioStatus,
   UpdateEquipmentPayload,
   UpdateRoomPayload,
@@ -18,6 +19,13 @@ import type {
 export const studioQueryKeys = {
   categories: ['categories'] as const,
   facilities: ['facilities'] as const,
+  publicAll: ['public', 'studios'] as const,
+  publicList: (params?: PublicStudiosFilterParams) =>
+    [...studioQueryKeys.publicAll, 'list', params] as const,
+  publicDetail: (slug: string) => [...studioQueryKeys.publicAll, 'detail', slug] as const,
+  publicRoomAvailability: (slug: string, roomId: string, date?: string, duration?: number) =>
+    [...studioQueryKeys.publicAll, 'availability', slug, roomId, date ?? 'today', duration ?? 2] as const,
+  favourites: ['public', 'favourites'] as const,
   ownerAll: ['owner', 'studios'] as const,
   ownerList: (params?: Record<string, unknown>) =>
     [...studioQueryKeys.ownerAll, 'list', params] as const,
@@ -167,6 +175,27 @@ export function useOwnerRoomSlots(
         days: options?.days ?? 14,
       }),
     enabled: Boolean(studioId && roomId) && (options?.enabled ?? true),
+  });
+}
+
+export function useToggleOwnerRoomDateBlock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      studioId,
+      roomId,
+      payload,
+    }: {
+      studioId: string;
+      roomId: string;
+      payload: { date: string; blocked: boolean };
+    }) => studiosService.toggleOwnerRoomDateBlock(studioId, roomId, payload),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [...studioQueryKeys.ownerAll, vars.studioId, 'rooms', vars.roomId, 'slots'],
+      });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+    },
   });
 }
 
@@ -325,6 +354,72 @@ export function useAdminBlockRoom() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studioQueryKeys.adminAll });
       void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.publicAll });
     },
+  });
+}
+
+export function usePublicStudios(
+  params?: PublicStudiosFilterParams,
+  options?: { enabled?: boolean }
+) {
+  return useQuery({
+    queryKey: studioQueryKeys.publicList(params),
+    queryFn: ({ signal }) => studiosService.listPublicStudios(params, signal),
+    placeholderData: keepPreviousData,
+    enabled: options?.enabled ?? true,
+    staleTime: 30_000,
+  });
+}
+
+export function usePublicStudio(slug: string) {
+  return useQuery({
+    queryKey: studioQueryKeys.publicDetail(slug),
+    queryFn: ({ signal }) => studiosService.getPublicStudioBySlug(slug, signal),
+    enabled: Boolean(slug),
+    staleTime: 30_000,
+  });
+}
+
+export function usePublicRoomAvailability(
+  slug: string,
+  roomId: string | null,
+  options?: { date?: string; duration?: number }
+) {
+  return useQuery({
+    queryKey: studioQueryKeys.publicRoomAvailability(
+      slug,
+      roomId ?? '',
+      options?.date,
+      options?.duration
+    ),
+    queryFn: ({ signal }) =>
+      studiosService.getPublicRoomAvailability(
+        slug,
+        roomId!,
+        { date: options?.date, duration: options?.duration },
+        signal
+      ),
+    enabled: Boolean(slug && roomId),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useToggleFavouriteStudio() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (studioId: string) => studiosService.toggleFavouriteStudio(studioId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.publicAll });
+      void queryClient.invalidateQueries({ queryKey: studioQueryKeys.favourites });
+    },
+  });
+}
+
+export function useMyFavourites(options?: { enabled?: boolean }) {
+  return useQuery({
+    queryKey: studioQueryKeys.favourites,
+    queryFn: () => studiosService.listMyFavourites(),
+    enabled: options?.enabled ?? true,
   });
 }

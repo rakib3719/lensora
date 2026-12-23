@@ -8,6 +8,9 @@ import type {
   CreateStudioPayload,
   DeleteRoomSlotsPayload,
   OwnerStudiosStats,
+  PublicRoomAvailabilityResponse,
+  PublicStudioItem,
+  PublicStudiosFilterParams,
   RoomSlotsResponse,
   StudioCategory,
   StudioEquipmentItem,
@@ -159,6 +162,17 @@ export const studiosService = {
     return data.data;
   },
 
+  async toggleOwnerRoomDateBlock(
+    studioId: string,
+    roomId: string,
+    payload: { date: string; blocked: boolean }
+  ): Promise<{ date: string; blocked: boolean; updatedCount: number; protectedCount: number }> {
+    const { data } = await apiClient.patch<
+      ApiResponse<{ date: string; blocked: boolean; updatedCount: number; protectedCount: number }>
+    >(`/owner/studios/${studioId}/rooms/${roomId}/slots/date-block`, payload);
+    return data.data;
+  },
+
   async deleteOwnerRoomSlots(
     studioId: string,
     roomId: string,
@@ -238,6 +252,73 @@ export const studiosService = {
       `/admin/studios/rooms/${roomId}/block`,
       payload
     );
+    return data.data;
+  },
+
+  async listPublicStudios(
+    params?: PublicStudiosFilterParams,
+    signal?: AbortSignal
+  ): Promise<
+    ApiResponse<{ studios: PublicStudioItem[]; areas: string[] }, StudiosListMeta>
+  > {
+    const cleanParams = params
+      ? Object.fromEntries(
+          Object.entries(params).filter(([, value]) => value !== undefined && value !== '')
+        )
+      : undefined;
+    const { data } = await apiClient.get<
+      ApiResponse<{ studios: PublicStudioItem[]; areas: string[] }, StudiosListMeta>
+    >('/studios', {
+      params: cleanParams,
+      signal,
+      skipAuthRefresh: true,
+      skipErrorToast: true,
+    });
+    return data;
+  },
+
+  async getPublicStudioBySlug(slug: string, signal?: AbortSignal): Promise<PublicStudioItem> {
+    const { data } = await apiClient.get<ApiResponse<PublicStudioItem>>(
+      `/studios/${encodeURIComponent(slug)}`,
+      {
+        signal,
+        skipAuthRefresh: true,
+        skipErrorToast: true,
+      }
+    );
+    return data.data;
+  },
+
+  async getPublicRoomAvailability(
+    slug: string,
+    roomId: string,
+    params?: { date?: string; duration?: number },
+    signal?: AbortSignal
+  ): Promise<PublicRoomAvailabilityResponse> {
+    const { data } = await apiClient.get<ApiResponse<PublicRoomAvailabilityResponse>>(
+      `/studios/${encodeURIComponent(slug)}/rooms/${roomId}/availability`,
+      {
+        params,
+        signal,
+        skipAuthRefresh: true,
+        skipErrorToast: true,
+      }
+    );
+    return data.data;
+  },
+
+  async toggleFavouriteStudio(
+    studioId: string
+  ): Promise<{ studioId: string; favourited: boolean }> {
+    const { data } = await apiClient.post<ApiResponse<{ studioId: string; favourited: boolean }>>(
+      `/studios/${studioId}/favourite`,
+      {}
+    );
+    return data.data;
+  },
+
+  async listMyFavourites(): Promise<PublicStudioItem[]> {
+    const { data } = await apiClient.get<ApiResponse<PublicStudioItem[]>>('/studios/favourites/me');
     return data.data;
   },
 };

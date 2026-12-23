@@ -123,6 +123,7 @@ export interface RoomSchedulePayload {
   endTime: string;
   recurringUnavailableHours: string[];
   blockedDateSlots: { date: string; hours: string[] }[];
+  blockedDates?: string[];
   horizonDays?: number;
 }
 
@@ -242,4 +243,107 @@ export interface UploadedPublicImage {
   visibility: 'public';
   contentType: string;
   size: number;
+}
+
+export type PublicStudioSort = 'featured' | 'price_asc' | 'price_desc' | 'rating_desc' | 'newest';
+
+export interface PublicNextOpening {
+  date: string;
+  startHour: string;
+  endHour: string;
+  hours: string[];
+}
+
+export interface PublicStudioRoomSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  capacity: number;
+  hourlyRate: number;
+  currency: string;
+  availableSlotCount?: number;
+  nextOpening?: PublicNextOpening | null;
+}
+
+export interface PublicStudioReview {
+  id: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+  user: {
+    fullName: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface PublicStudioItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  address: string;
+  city: string;
+  area: string;
+  coverImage: string | null;
+  isFeatured: boolean;
+  createdAt: string;
+  category: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  owner: {
+    id: string;
+    fullName: string;
+    avatarUrl: string | null;
+    ownerProfile: {
+      businessName: string;
+    } | null;
+  };
+  images: { id: string; imageUrl: string; sortOrder: number }[];
+  facilities: { facility: StudioFacility }[];
+  equipment: Omit<StudioEquipmentItem, 'studioId' | 'isActive'>[];
+  rooms: PublicStudioRoomSummary[];
+  reviews: PublicStudioReview[];
+  startingHourlyRate: number;
+  maxCapacity: number;
+  availableSlotCount: number;
+  reviewCount: number;
+  averageRating: number;
+  isFavourited: boolean;
+}
+
+export interface PublicRoomAvailabilitySlot {
+  id: string;
+  startTime: string;
+  endTime: string;
+  dhakaDate: string;
+  startHour: string;
+  endHour: string;
+  status: SlotStatus | 'UNAVAILABLE';
+}
+
+export interface PublicRoomAvailabilityResponse {
+  timezone: string;
+  date: string;
+  serverTime: string;
+  room: PublicStudioRoomSummary;
+  slots: PublicRoomAvailabilitySlot[];
+  nextOpening: PublicNextOpening | null;
+}
+
+export interface PublicStudiosFilterParams {
+  q?: string;
+  area?: string;
+  category?: string;
+  date?: string;
+  duration?: number;
+  capacity?: number;
+  minPrice?: number;
+  maxPrice?: number;
+  equipment?: string;
+  featured?: 'true' | 'false';
+  sort?: PublicStudioSort;
+  page?: number;
+  limit?: number;
 }

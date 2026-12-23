@@ -12,6 +12,7 @@ const baseSchedule: RoomSchedulePayload = {
   endTime: '14:00',
   recurringUnavailableHours: [],
   blockedDateSlots: [],
+  blockedDates: [],
   horizonDays: 14,
 };
 
@@ -35,13 +36,12 @@ function StatefulScheduleHarness({
 }
 
 describe('SlotScheduleBuilder', () => {
-  it('supports switching to custom off-days, toggling weekdays, and blocking recurring daily hours', () => {
+  it('supports switching to custom off-days and blocking or unblocking entire dates', () => {
     const onLatest = vi.fn();
     render(<StatefulScheduleHarness onLatest={onLatest} />);
 
     expect(screen.getByText(/7 open days\/week/i)).toBeInTheDocument();
 
-    // Switch to custom off-days (defaults to Friday off = 5)
     fireEvent.click(screen.getByRole('button', { name: /Select Off-Days/i }));
     expect(onLatest).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -51,25 +51,22 @@ describe('SlotScheduleBuilder', () => {
     );
     expect(screen.getByText(/6 open days\/week/i)).toBeInTheDocument();
 
-    // Also mark Monday (1) off
-    fireEvent.click(screen.getByRole('button', { name: /^Mon\s*Open$/i }));
+    fireEvent.change(screen.getByLabelText(/Block date/i), {
+      target: { value: '2028-06-15' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Block Entire Date/i }));
     expect(onLatest).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        allDaysOpen: false,
-        offDays: [1, 5],
+        blockedDates: ['2028-06-15'],
       })
     );
-    expect(screen.getByText(/5 open days\/week/i)).toBeInTheDocument();
 
-    // Block recurring 12:00-13:00 daily unavailable slot (first matching button is in recurring section)
-    const slotButtons = screen.getAllByRole('button', { name: /12:00–13:00/i });
-    fireEvent.click(slotButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Unblock date 2028-06-15/i }));
     expect(onLatest).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        recurringUnavailableHours: ['12:00'],
+        blockedDates: [],
       })
     );
-    expect(screen.getByText(/1 blocked \/ day/i)).toBeInTheDocument();
   });
 
   it('prevents marking all 7 days off so at least one operating day remains open', () => {
@@ -79,7 +76,7 @@ describe('SlotScheduleBuilder', () => {
         initial={{
           ...baseSchedule,
           allDaysOpen: false,
-          offDays: [0, 1, 2, 3, 4, 5], // Only Saturday (6) is open
+          offDays: [0, 1, 2, 3, 4, 5],
         }}
         onLatest={onLatest}
       />

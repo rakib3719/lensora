@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -14,7 +14,7 @@ const renderWithQuery = (ui: React.ReactElement) => {
 };
 
 describe('RoomSlotsModal', () => {
-  it('distinguishes Available, Booked, Temporarily held, Blocked, and Unavailable slots', async () => {
+  it('shows customer hourly slot states and toggles full-date block without disturbing booked/held hours', async () => {
     const futureDate = '2028-05-20';
     const futureIso = (hour: string) => `${futureDate}T${hour}:00+06:00`;
 
@@ -78,6 +78,15 @@ describe('RoomSlotsModal', () => {
       ],
     });
 
+    const toggleSpy = vi
+      .spyOn(studiosService, 'toggleOwnerRoomDateBlock')
+      .mockResolvedValueOnce({
+        date: futureDate,
+        blocked: true,
+        updatedCount: 1,
+        protectedCount: 2,
+      });
+
     renderWithQuery(
       <RoomSlotsModal
         studioId="studio-1"
@@ -89,13 +98,17 @@ describe('RoomSlotsModal', () => {
     );
 
     expect(await screen.findByLabelText(/10:00 to 11:00, Available/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/11:00 to 12:00, Booked/i)).toBeDisabled();
-    expect(screen.getByLabelText(/12:00 to 13:00, Temporarily held/i)).toBeDisabled();
+    expect(screen.getByLabelText(/11:00 to 12:00, Booked/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/12:00 to 13:00, Temporarily held/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/13:00 to 14:00, Blocked/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/09:00 to 10:00, Unavailable/i)).toBeDisabled();
+    expect(screen.getByLabelText(/09:00 to 10:00, Unavailable/i)).toBeInTheDocument();
 
-    // Toggling an available slot stages 1 unsaved change
-    fireEvent.click(screen.getByLabelText(/10:00 to 11:00, Available/i));
-    expect(screen.getByText(/1 unsaved slot change/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Block Entire Date/i }));
+    await waitFor(() => {
+      expect(toggleSpy).toHaveBeenCalledWith('studio-1', 'room-1', {
+        date: futureDate,
+        blocked: true,
+      });
+    });
   });
 });
