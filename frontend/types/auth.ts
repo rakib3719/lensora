@@ -71,6 +71,20 @@ export interface VerifyEmailPayload {
   token: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword?: string;
+  newPassword: string;
+}
+
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  newPassword: string;
+}
+
 export interface ResendVerificationData {
   alreadyVerified: boolean;
   verificationEmailSent: boolean;

@@ -2,23 +2,40 @@ import { apiClient } from '@/services/api-client';
 import type { ApiResponse } from '@/types/auth';
 import type {
   AdminStudiosStats,
+  CreateEquipmentPayload,
   CreateRoomPayload,
+  CreateRoomSlotsPayload,
   CreateStudioPayload,
+  DeleteRoomSlotsPayload,
   OwnerStudiosStats,
   RoomSlotsResponse,
   StudioCategory,
+  StudioEquipmentItem,
+  StudioFacility,
   StudioItem,
   StudioRoomItem,
   StudiosListMeta,
   StudioStatus,
+  UpdateEquipmentPayload,
   UpdateRoomPayload,
   UpdateStudioPayload,
   UploadedPublicImage,
 } from '@/types/studio';
 
 export const studiosService = {
-  async listCategories(): Promise<StudioCategory[]> {
-    const { data } = await apiClient.get<ApiResponse<StudioCategory[]>>('/categories');
+  async listCategories(signal?: AbortSignal): Promise<StudioCategory[]> {
+    const { data } = await apiClient.get<ApiResponse<StudioCategory[]>>('/categories', {
+      signal,
+      skipErrorToast: true,
+    });
+    return data.data;
+  },
+
+  async listFacilities(signal?: AbortSignal): Promise<StudioFacility[]> {
+    const { data } = await apiClient.get<ApiResponse<StudioFacility[]>>('/facilities', {
+      signal,
+      skipErrorToast: true,
+    });
     return data.data;
   },
 
@@ -118,6 +135,18 @@ export const studiosService = {
     return data.data;
   },
 
+  async createOwnerRoomSlots(
+    studioId: string,
+    roomId: string,
+    payload: CreateRoomSlotsPayload
+  ): Promise<{ createdCount: number }> {
+    const { data } = await apiClient.post<ApiResponse<{ createdCount: number }>>(
+      `/owner/studios/${studioId}/rooms/${roomId}/slots`,
+      payload
+    );
+    return data.data;
+  },
+
   async updateOwnerRoomSlots(
     studioId: string,
     roomId: string,
@@ -128,6 +157,45 @@ export const studiosService = {
       { updates }
     );
     return data.data;
+  },
+
+  async deleteOwnerRoomSlots(
+    studioId: string,
+    roomId: string,
+    payload: DeleteRoomSlotsPayload
+  ): Promise<{ deletedCount: number }> {
+    const { data } = await apiClient.delete<ApiResponse<{ deletedCount: number }>>(
+      `/owner/studios/${studioId}/rooms/${roomId}/slots`,
+      { data: payload }
+    );
+    return data.data;
+  },
+
+  async createOwnerEquipment(
+    studioId: string,
+    payload: CreateEquipmentPayload
+  ): Promise<StudioEquipmentItem> {
+    const { data } = await apiClient.post<ApiResponse<StudioEquipmentItem>>(
+      `/owner/studios/${studioId}/equipment`,
+      payload
+    );
+    return data.data;
+  },
+
+  async updateOwnerEquipment(
+    studioId: string,
+    equipmentId: string,
+    payload: UpdateEquipmentPayload
+  ): Promise<StudioEquipmentItem> {
+    const { data } = await apiClient.patch<ApiResponse<StudioEquipmentItem>>(
+      `/owner/studios/${studioId}/equipment/${equipmentId}`,
+      payload
+    );
+    return data.data;
+  },
+
+  async deleteOwnerEquipment(studioId: string, equipmentId: string): Promise<void> {
+    await apiClient.delete(`/owner/studios/${studioId}/equipment/${equipmentId}`);
   },
 
   async listAdminStudios(params?: {

@@ -1,11 +1,49 @@
 export type StudioStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type SlotStatus = 'AVAILABLE' | 'HELD' | 'BOOKED' | 'BLOCKED';
+export type EquipmentPricingType = 'PER_HOUR' | 'PER_SESSION';
 
 export interface StudioCategory {
   id: string;
   name: string;
   slug: string;
   description: string | null;
+}
+
+export interface StudioFacility {
+  id: string;
+  name: string;
+  icon: string | null;
+}
+
+export interface StudioEquipmentItem {
+  id: string;
+  studioId: string;
+  name: string;
+  description: string | null;
+  price: number; // integer minor units (paisa)
+  pricingType: EquipmentPricingType;
+  availableQuantity: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateEquipmentPayload {
+  name: string;
+  description?: string;
+  price: number; // integer minor units (BDT * 100)
+  pricingType: EquipmentPricingType;
+  availableQuantity: number;
+  isActive: boolean;
+}
+
+export interface UpdateEquipmentPayload {
+  name?: string;
+  description?: string | null;
+  price?: number;
+  pricingType?: EquipmentPricingType;
+  availableQuantity?: number;
+  isActive?: boolean;
 }
 
 export interface StudioImageItem {
@@ -73,6 +111,8 @@ export interface StudioItem {
     avatarUrl: string | null;
   };
   images: StudioImageItem[];
+  facilities?: { facility: StudioFacility }[];
+  equipment?: StudioEquipmentItem[];
   rooms: StudioRoomItem[];
 }
 
@@ -107,6 +147,8 @@ export interface CreateStudioPayload {
   status: 'DRAFT' | 'PENDING';
   coverImage?: string | null;
   images: StudioImageItem[];
+  facilityIds?: string[];
+  equipment?: CreateEquipmentPayload[];
   room: CreateRoomPayload;
 }
 
@@ -122,6 +164,7 @@ export interface UpdateStudioPayload {
   isActive?: boolean;
   coverImage?: string | null;
   images?: StudioImageItem[];
+  facilityIds?: string[];
 }
 
 export interface UpdateRoomPayload {
@@ -141,6 +184,18 @@ export interface RoomSlotItem {
   startHour: string;
   endHour: string;
   status: SlotStatus;
+  heldUntil?: string | null;
+  hasBookingHistory?: boolean;
+}
+
+export interface CreateRoomSlotsPayload {
+  date: string;
+  hours: string[];
+  status?: 'AVAILABLE' | 'BLOCKED';
+}
+
+export interface DeleteRoomSlotsPayload {
+  slotIds: string[];
 }
 
 export interface RoomSlotsResponse {
@@ -163,6 +218,8 @@ export interface OwnerStudiosStats {
   totalRooms: number;
   activeRooms: number;
   blockedRooms: number;
+  availableSlots?: number;
+  upcomingBookings?: number;
 }
 
 export interface AdminStudiosStats extends OwnerStudiosStats {

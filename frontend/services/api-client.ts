@@ -1,7 +1,12 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
 
-import { clearAccessToken, getAccessToken, setAccessToken } from '@/lib/auth-token';
+import {
+  clearAccessToken,
+  clearClientSessionFlag,
+  getAccessToken,
+  setAccessToken,
+} from '@/lib/auth-token';
 import type { ApiErrorResponse, ApiResponse, AuthSessionData } from '@/types/auth';
 
 declare module 'axios' {
@@ -25,7 +30,15 @@ export const apiClient = axios.create({
   },
 });
 
-const AUTH_NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+const AUTH_NO_REFRESH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/verify-email',
+];
 
 let refreshPromise: Promise<string | null> | null = null;
 
@@ -48,6 +61,7 @@ const performSingleFlightRefresh = async (): Promise<string | null> => {
       })
       .catch(() => {
         clearAccessToken();
+        clearClientSessionFlag();
         return null;
       })
       .finally(() => {
@@ -94,6 +108,11 @@ apiClient.interceptors.response.use(
 
     if (status === 403 && requestUrl.includes('/auth/')) {
       clearAccessToken();
+      clearClientSessionFlag();
+    }
+
+    if (axios.isCancel(error)) {
+      return Promise.reject(error);
     }
 
     const message =

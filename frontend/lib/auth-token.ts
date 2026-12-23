@@ -8,8 +8,24 @@ const listeners = new Set<TokenListener>();
 
 export const getAccessToken = (): string | null => inMemoryAccessToken;
 
+export const setClientSessionFlag = (): void => {
+  if (typeof document !== 'undefined') {
+    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `lensora_logged_in=1; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax${secureAttr}`;
+  }
+};
+
+export const clearClientSessionFlag = (): void => {
+  if (typeof document !== 'undefined') {
+    document.cookie = 'lensora_logged_in=; path=/; max-age=0; SameSite=Lax';
+  }
+};
+
 export const setAccessToken = (token: string | null): void => {
   inMemoryAccessToken = token;
+  if (token) {
+    setClientSessionFlag();
+  }
   listeners.forEach((listener) => listener(inMemoryAccessToken));
 };
 
