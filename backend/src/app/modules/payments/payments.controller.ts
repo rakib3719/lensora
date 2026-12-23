@@ -6,7 +6,8 @@ import sendResponse from '../../utils/sendResponse';
 import {
   createStripeCheckoutForBooking,
   handleStripeWebhookEvent,
-  verifyStripeSessionStatusForCreator
+  verifyStripeSessionStatusForCreator,
+  listPaymentHistory
 } from './payments.service';
 import type { CreateCheckoutInput, VerifyCheckoutSessionInput } from './payments.validation';
 
@@ -36,6 +37,23 @@ export const verifyCheckoutSession = catchAsync(async (req: Request, res: Respon
     success: true,
     message: 'Checkout verification completed.',
     data: booking
+  });
+});
+
+export const paymentHistory = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const q = req.query as { page?: string; limit?: string; status?: string };
+  const data = await listPaymentHistory(
+    req.user,
+    Number(q.page ?? 1),
+    Number(q.limit ?? 20),
+    q.status
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: 'Payment history retrieved.',
+    data
   });
 });
 

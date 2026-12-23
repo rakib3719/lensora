@@ -595,3 +595,47 @@ export const verifyStripeSessionStatusForCreator = async (params: {
     role: params.role
   });
 };
+
+export const listPaymentHistory = async (
+  actor: { userId: string; role: string },
+  page: number,
+  limit: number,
+  status?: string
+) => {
+  const prisma = getPrismaClient();
+  const where =
+    actor.role === 'ADMIN'
+      ? {}
+      : actor.role === 'STUDIO_OWNER'
+        ? { booking: { room: { studio: { ownerId: actor.userId } } } }
+        : { booking: { creatorId: actor.userId } };
+  const scopedWhere = { ...where, ...(status ? { status: status as never } : {}) };
+  const [payments, total, aggregate] = await Promise.all([
+    prisma.payment.findMany({
+      where: scopedWhere,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        booking: {
+          include: {
+            creator: { select: { fullName: true, email: true } },
+            room: { include: { studio: { select: { name: true, ownerId: true } } } }
+          }
+        }
+      }
+    }),
+    prisma.payment.count({ where: scopedWhere }),
+    prisma.payment.aggregate({ where: { ...where, status: 'PAID' }, _sum: { amount: true } })
+  ]);
+  return {
+    payments,
+    summary: {
+      grossPaid: aggregate._sum.amount ?? 0,
+      commission: actor.role === 'CREATOR' ? 0 : Math.round((aggregate._sum.amount ?? 0) * 0.1),
+      ownerEarnings:
+        actor.role === 'STUDIO_OWNER' ? Math.round((aggregate._sum.amount ?? 0) * 0.9) : 0
+    },
+    meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) }
+  };
+};
