@@ -18,10 +18,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
 
-import { LensoraLogo } from '@/components/brand/lensora-logo';
+import { PublicNavbar } from '@/components/public/public-navbar';
+import { StudioCard } from '@/components/public/studio-card';
 import { DHAKA_AREAS } from '@/components/studios/studio-badges';
-import { useCurrentUser } from '@/hooks/use-auth';
-import { useStudioCategories } from '@/hooks/use-studios';
+import { usePublicStudios, useStudioCategories } from '@/hooks/use-studios';
 
 const CATEGORY_ICONS: Record<string, typeof Camera> = {
   'photography-studio': Camera,
@@ -49,95 +49,48 @@ const HOW_IT_WORKS_STEPS = [
     step: '03',
     title: 'Create on schedule',
     description:
-      'Complete verified checkout, receive instant confirmation, and arrive at a shoot-ready room.',
+      'Complete verified checkout, receive instant confirmation & PDF receipt, and arrive shoot-ready.',
     icon: CheckCircle2,
   },
 ] as const;
 
 export default function HomePage() {
   const router = useRouter();
-  const { data: user } = useCurrentUser();
   const { data: categories = [], isLoading: categoriesLoading } = useStudioCategories();
+  const { data: featuredRes, isLoading: featuredLoading } = usePublicStudios({
+    sort: 'featured',
+    limit: 6,
+  });
 
   const [selectedArea, setSelectedArea] = useState('Dhaka (All Areas)');
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
 
+  const studios = featuredRes?.data.studios ?? [];
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const target = user
-      ? user.role === 'STUDIO_OWNER'
-        ? '/dashboard/studios'
-        : '/dashboard'
-      : `/login?redirect=${encodeURIComponent('/dashboard')}`;
-    router.push(target);
+    const params = new URLSearchParams();
+    if (selectedArea && selectedArea !== 'Dhaka (All Areas)') {
+      params.set('area', selectedArea);
+    }
+    if (selectedCategory) {
+      params.set('category', selectedCategory);
+    }
+    if (selectedDate) {
+      params.set('date', selectedDate);
+    }
+    const qs = params.toString();
+    router.push(qs ? `/explore?${qs}` : '/explore');
   };
 
   return (
     <div className="min-h-screen bg-[#0D0D0D] text-[#FAFAFA] flex flex-col selection:bg-[#FF6B2C]/30 selection:text-[#FAFAFA]">
-      {/* Slim Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[#292929]/80 bg-[#0D0D0D]/95 backdrop-blur-md">
-        <div className="max-w-[1400px] mx-auto h-16 px-5 sm:px-8 lg:px-12 flex items-center justify-between gap-4">
-          <LensoraLogo href="/" size="md" />
+      <PublicNavbar />
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-8 text-sm font-medium text-[#A3A3A3]"
-          >
-            <a href="#studio-types" className="hover:text-[#FAFAFA] transition-colors">
-              Explore studios
-            </a>
-            <a href="#how-it-works" className="hover:text-[#FAFAFA] transition-colors">
-              How it works
-            </a>
-            <Link
-              href="/register?role=STUDIO_OWNER"
-              className="hover:text-[#FAFAFA] transition-colors"
-            >
-              List your studio
-            </Link>
-          </nav>
-
-          <div className="flex items-center gap-3">
-            {user ? (
-              <Link
-                href={
-                  user.role === 'ADMIN'
-                    ? '/dashboard/users'
-                    : user.role === 'STUDIO_OWNER'
-                      ? '/dashboard/studios'
-                      : '/dashboard'
-                }
-                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold transition-colors"
-              >
-                <span>Open Dashboard</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="text-sm font-medium text-[#D4D4D4] hover:text-[#FAFAFA] px-3 py-1.5 transition-colors"
-                >
-                  Log in
-                </Link>
-                <Link
-                  href="/register"
-                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#FAF7F2] hover:bg-white text-[#0D0D0D] text-xs font-semibold transition-colors"
-                >
-                  <span>Sign up</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Full-Width Hero Section */}
       <main className="flex-1">
+        {/* Full-Width Hero Section */}
         <section className="relative w-full overflow-hidden border-b border-[#292929]">
-          {/* Studio Photography on Right Half */}
           <div className="relative max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pt-14 pb-16 sm:pt-20 sm:pb-20 lg:pt-24 lg:pb-24">
             <div className="hidden md:block absolute inset-y-0 right-0 w-[62%] pointer-events-none">
               <Image
@@ -197,7 +150,7 @@ export default function HomePage() {
                 transparent BDT rates and live slot availability.
               </p>
 
-              {/* Search Bar matching Lensora reference */}
+              {/* Public Search Bar routing directly to /explore */}
               <form
                 onSubmit={handleSearch}
                 className="mt-8 rounded-2xl border border-[#292929] bg-[#171717]/95 p-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1.15fr_1fr_auto] gap-2 shadow-2xl"
@@ -287,10 +240,67 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Studio Categories Section (Live from Backend API) */}
+        {/* Public Featured Studios Grid */}
+        <section className="max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 pt-14 pb-8 space-y-7">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#FF6B2C]">
+                Public Marketplace
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.02em] text-[#FAFAFA]">
+                Featured studios in Dhaka
+              </h2>
+            </div>
+            <Link
+              href="/explore"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#FAFAFA] hover:text-[#FF6B2C] transition-colors"
+            >
+              <span>View all studios</span>
+              <ArrowUpRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {featuredLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3].map((item) => (
+                <div
+                  key={item}
+                  className="h-80 rounded-2xl border border-[#292929] bg-[#171717] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : studios.length === 0 ? (
+            <div className="rounded-2xl border border-[#292929] bg-[#171717] p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-semibold text-[#FAFAFA]">
+                  Approved Dhaka studios will appear here once published
+                </h3>
+                <p className="text-xs text-[#A3A3A3] mt-1">
+                  Run the database seed script or approve studio listings in Admin Governance to see
+                  live bookable spaces.
+                </p>
+              </div>
+              <Link
+                href="/explore"
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold shrink-0"
+              >
+                <span>Open Explore</span>
+                <ArrowUpRight className="h-4 w-4" />
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {studios.map((studio) => (
+                <StudioCard key={studio.id} studio={studio} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Studio Categories Section (Routes Publicly to /explore?category=...) */}
         <section
           id="studio-types"
-          className="max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16 space-y-8"
+          className="max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 py-12 sm:py-16 space-y-8"
         >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">
@@ -319,25 +329,6 @@ export default function HomePage() {
                 />
               ))}
             </div>
-          ) : categories.length === 0 ? (
-            <div className="rounded-2xl border border-[#292929] bg-[#171717] p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-base font-semibold text-[#FAFAFA]">
-                  Ready to launch your studio in Dhaka?
-                </h3>
-                <p className="text-sm text-[#A3A3A3] mt-1">
-                  Register as a Creator to book sessions or as a Studio Owner to publish rooms and
-                  hourly slots.
-                </p>
-              </div>
-              <Link
-                href="/register"
-                className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold shrink-0"
-              >
-                <span>Get Started</span>
-                <ArrowUpRight className="h-4 w-4" />
-              </Link>
-            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {categories.map((category) => {
@@ -345,7 +336,7 @@ export default function HomePage() {
                 return (
                   <Link
                     key={category.id}
-                    href={user ? '/dashboard' : '/register'}
+                    href={`/explore?category=${encodeURIComponent(category.slug)}`}
                     className="group rounded-2xl border border-[#292929] bg-[#171717] hover:border-[#FF6B2C]/60 p-6 flex flex-col justify-between gap-4 transition-colors"
                   >
                     <div className="flex items-center justify-between">
@@ -417,11 +408,11 @@ export default function HomePage() {
         <div className="max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-12 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#737373]">
           <p>© {new Date().getFullYear()} Lensora Dhaka. Creative Studio Rental Marketplace.</p>
           <div className="flex items-center gap-5">
+            <Link href="/explore" className="hover:text-[#FAFAFA] transition-colors">
+              Explore studios
+            </Link>
             <Link href="/login" className="hover:text-[#FAFAFA] transition-colors">
               Sign in
-            </Link>
-            <Link href="/register" className="hover:text-[#FAFAFA] transition-colors">
-              Create account
             </Link>
             <Link
               href="/register?role=STUDIO_OWNER"
