@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 
 import config, { requireDatabaseUrl } from '../src/app/config';
-import { DEFAULT_STUDIO_CATEGORIES } from '../src/app/constants';
+import { DEFAULT_STUDIO_CATEGORIES, DEFAULT_STUDIO_FACILITIES } from '../src/app/constants';
 import { logger } from '../src/app/utils/logger';
 import { disconnectDatabase, getPrismaClient } from '../src/lib/prisma';
 
@@ -26,6 +26,23 @@ async function seedCategories(): Promise<void> {
   }
 
   logger.info(`Ensured ${DEFAULT_STUDIO_CATEGORIES.length} studio categories.`);
+}
+
+async function seedFacilities(): Promise<void> {
+  const prisma = getPrismaClient();
+
+  for (const facility of DEFAULT_STUDIO_FACILITIES) {
+    await prisma.facility.upsert({
+      where: { name: facility.name },
+      update: { icon: facility.icon },
+      create: {
+        name: facility.name,
+        icon: facility.icon
+      }
+    });
+  }
+
+  logger.info(`Ensured ${DEFAULT_STUDIO_FACILITIES.length} studio facilities.`);
 }
 
 async function seedAdminUser(): Promise<void> {
@@ -66,6 +83,7 @@ async function main(): Promise<void> {
   logger.info('Starting Lensora database seed...');
 
   await seedCategories();
+  await seedFacilities();
   await seedAdminUser();
 
   logger.info('Lensora database seed finished.');
