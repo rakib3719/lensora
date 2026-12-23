@@ -1,6 +1,8 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
 
+import { getApiErrorMessage } from '@/lib/api-error';
+
 import {
   clearAccessToken,
   clearClientSessionFlag,
@@ -115,8 +117,7 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    const message =
-      error.response?.data?.message || error.message || 'An unexpected error occurred';
+    const message = getApiErrorMessage(error, 'An unexpected error occurred');
 
     if (typeof window !== 'undefined' && !originalRequest?.skipErrorToast) {
       toast.error(message);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+
 import {
   requireApprovedOwner,
   verifyAdmin,
@@ -6,13 +7,16 @@ import {
   verifyStudioOwner
 } from '../../middlewares/auth';
 import validateRequest from '../../middlewares/validateRequest';
-import { createWithdrawal, myWallet, review } from './wallets.controller';
+import { adminWithdrawals, createWithdrawal, myWallet, review } from './wallets.controller';
 import {
+  listAdminWithdrawalsSchema,
   listWalletSchema,
   requestWithdrawalSchema,
   reviewWithdrawalSchema
 } from './wallets.validation';
+
 const router = Router();
+
 router.get(
   '/me',
   verifyAuth,
@@ -21,6 +25,7 @@ router.get(
   validateRequest(listWalletSchema),
   myWallet
 );
+
 router.post(
   '/withdrawals',
   verifyAuth,
@@ -29,6 +34,15 @@ router.post(
   validateRequest(requestWithdrawalSchema),
   createWithdrawal
 );
+
+router.get(
+  '/admin/withdrawals',
+  verifyAuth,
+  verifyAdmin,
+  validateRequest(listAdminWithdrawalsSchema),
+  adminWithdrawals
+);
+
 router.patch(
   '/withdrawals/:withdrawalId',
   verifyAuth,
@@ -36,4 +50,5 @@ router.patch(
   validateRequest(reviewWithdrawalSchema),
   review
 );
+
 export default router;

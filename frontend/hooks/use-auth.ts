@@ -29,7 +29,9 @@ const clearPrivateQueryCaches = (queryClient: ReturnType<typeof useQueryClient>)
   queryClient.removeQueries({ queryKey: ['profile'] });
   queryClient.removeQueries({ queryKey: ['bookings'] });
   queryClient.removeQueries({ queryKey: ['payments'] });
-  queryClient.removeQueries({ queryKey: ['favourites'] });
+  queryClient.removeQueries({ queryKey: ['wallet'] });
+  queryClient.removeQueries({ queryKey: ['public', 'favourites'] });
+  queryClient.removeQueries({ queryKey: [...authQueryKeys.me(), 'password-challenge'] });
 };
 
 export function useCurrentUser(options?: { enabled?: boolean }) {
@@ -57,7 +59,8 @@ export function useRegister() {
 
   return useMutation({
     mutationFn: (payload: RegisterPayload) => authService.register(payload),
-    onSuccess: (session) => {
+    onSuccess: async (session) => {
+      await queryClient.cancelQueries();
       clearPrivateQueryCaches(queryClient);
       queryClient.setQueryData(authQueryKeys.me(), session.user);
     },
@@ -69,7 +72,8 @@ export function useLogin() {
 
   return useMutation({
     mutationFn: (payload: LoginPayload) => authService.login(payload),
-    onSuccess: (session) => {
+    onSuccess: async (session) => {
+      await queryClient.cancelQueries();
       clearPrivateQueryCaches(queryClient);
       queryClient.setQueryData(authQueryKeys.me(), session.user);
     },

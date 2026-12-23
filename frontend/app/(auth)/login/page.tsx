@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 import { GoogleAuthButton } from '@/components/auth/google-auth-button';
 import { useDemoAccounts, useGoogleLogin, useLogin } from '@/hooks/use-auth';
+import { getPostLoginRedirect, sanitizeRelativeRedirect } from '@/lib/auth-redirect';
 
 const loginFormSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address.'),
@@ -20,17 +21,6 @@ const loginFormSchema = z.object({
 });
 
 type LoginFormValues = z.infer<typeof loginFormSchema>;
-
-const getSafeRedirect = (value: string | null): string => {
-  if (!value) {
-    return '/dashboard';
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
-    return '/dashboard';
-  }
-  return trimmed;
-};
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   account_blocked: 'Your account has been blocked. Please contact Lensora support.',
@@ -49,7 +39,10 @@ function LoginFormContent() {
 
   const [showPassword, setShowPassword] = useState(false);
 
-  const redirectPath = useMemo(() => getSafeRedirect(searchParams.get('redirect')), [searchParams]);
+  const redirectPath = useMemo(
+    () => sanitizeRelativeRedirect(searchParams.get('redirect')) ?? '/dashboard',
+    [searchParams]
+  );
   const oauthErrorCode = searchParams.get('error');
   const oauthErrorMessage = oauthErrorCode
     ? (OAUTH_ERROR_MESSAGES[oauthErrorCode] ?? 'Authentication could not be completed.')
@@ -77,15 +70,7 @@ function LoginFormContent() {
 
       toast.success(`Welcome back, ${session.user.fullName.split(' ')[0]}!`);
 
-      const defaultRoleTarget =
-        session.user.role === 'ADMIN'
-          ? '/dashboard/users'
-          : session.user.role === 'STUDIO_OWNER' &&
-            session.user.ownerProfile?.verificationStatus === 'APPROVED'
-            ? '/dashboard/studios'
-            : '/dashboard';
-
-      const target = searchParams.get('redirect') ? redirectPath : defaultRoleTarget;
+      const target = getPostLoginRedirect(session.user, searchParams.get('redirect'));
       router.replace(target);
     } catch {
       // Error toast is already surfaced by the Axios response interceptor

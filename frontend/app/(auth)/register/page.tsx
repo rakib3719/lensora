@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { GoogleAuthButton } from '@/components/auth/google-auth-button';
 import { RoleSelector } from '@/components/auth/role-selector';
 import { useGoogleLogin, useRegister } from '@/hooks/use-auth';
+import { getPostLoginRedirect, sanitizeRelativeRedirect } from '@/lib/auth-redirect';
 import { cn } from '@/lib/utils';
 import type { PublicSignupRole } from '@/types/auth';
 
@@ -73,17 +74,6 @@ const registerFormSchema = z
 
 type RegisterFormValues = z.infer<typeof registerFormSchema>;
 
-const getSafeRedirect = (value: string | null): string => {
-  if (!value) {
-    return '/dashboard';
-  }
-  const trimmed = value.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
-    return '/dashboard';
-  }
-  return trimmed;
-};
-
 function RegisterFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -96,7 +86,10 @@ function RegisterFormContent() {
   const initialRole: PublicSignupRole =
     searchParams.get('role') === 'STUDIO_OWNER' ? 'STUDIO_OWNER' : 'CREATOR';
 
-  const redirectPath = useMemo(() => getSafeRedirect(searchParams.get('redirect')), [searchParams]);
+  const redirectPath = useMemo(
+    () => sanitizeRelativeRedirect(searchParams.get('redirect')) ?? '/dashboard',
+    [searchParams]
+  );
 
   const {
     register,
@@ -150,7 +143,7 @@ function RegisterFormContent() {
           ? 'Account created! Check your email for a verification link.'
           : 'Account created! You can verify your email anytime from your profile.'
       );
-      const target = searchParams.get('redirect') ? redirectPath : '/dashboard';
+      const target = getPostLoginRedirect(session.user, searchParams.get('redirect'));
       router.replace(target);
     } catch {
       // Error toast is already surfaced by the Axios response interceptor

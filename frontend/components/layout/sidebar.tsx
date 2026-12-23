@@ -2,6 +2,7 @@
 
 import {
   BadgeCheck,
+  Banknote,
   Building2,
   CalendarCheck2,
   Camera,
@@ -88,6 +89,12 @@ export function Sidebar() {
       name: 'Studios & Rooms',
       href: '/dashboard/admin/studios',
       icon: Building2,
+      visible: user?.role === 'ADMIN',
+    },
+    {
+      name: 'Withdrawals',
+      href: '/dashboard/admin/withdrawals',
+      icon: Banknote,
       visible: user?.role === 'ADMIN',
     },
     { name: 'Profile & Security', href: '/dashboard/profile', icon: UserCircle, visible: true },

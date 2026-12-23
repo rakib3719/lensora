@@ -1,6 +1,8 @@
 # Lensora Backend
 
-Express 5 + TypeScript + Prisma 7 + Neon PostgreSQL API backend for **Lensora** (hourly creative studio booking marketplace).
+Express 5 + TypeScript + Prisma 7 + PostgreSQL API backend for **Lensora** (hourly creative studio booking marketplace).
+
+For full setup of both backend and frontend, see the root [`README.md`](../README.md).
 
 ## Setup
 
@@ -21,6 +23,11 @@ Express 5 + TypeScript + Prisma 7 + Neon PostgreSQL API backend for **Lensora** 
    npm run db:seed
    npm run check
    ```
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
+   The API runs at `http://localhost:5000` (`GET /health` and `GET /health/ready`). Frontend URL/CORS defaults expect `http://localhost:3000`; see `.env.example` for optional Stripe, Google OAuth, SMTP, and Cloudflare R2 settings.
 
 ## Token Storage Strategy (Where Tokens Live & Why)
 
