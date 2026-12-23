@@ -689,7 +689,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
 
     // Invalid signature rejected
     const badSigRes = await supertest(app)
-      .post('/api/v1/payments/webhook')
+      .post('/api/v1/payments/stripe/webhook')
       .set('stripe-signature', 't=123,v1=invalid')
       .set('Content-Type', 'application/json')
       .send(eventPayload);
@@ -697,7 +697,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
 
     // Valid webhook confirms booking & transitions HELD slots -> BOOKED
     const webhookOk = await supertest(app)
-      .post('/api/v1/payments/webhook')
+      .post('/api/v1/payments/stripe/webhook')
       .set('stripe-signature', validSig)
       .set('Content-Type', 'application/json')
       .send(eventPayload);
@@ -707,7 +707,7 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
 
     // Duplicate Stripe event delivery is ignored cleanly without sending duplicate emails
     const webhookDup = await supertest(app)
-      .post('/api/v1/payments/webhook')
+      .post('/api/v1/payments/stripe/webhook')
       .set('stripe-signature', validSig)
       .set('Content-Type', 'application/json')
       .send(eventPayload);

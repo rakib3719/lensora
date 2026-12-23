@@ -24,7 +24,8 @@ export const holdBookingSlots = catchAsync(async (req: Request, res: Response) =
   sendResponse(res, {
     statusCode: 201,
     success: true,
-    message: 'Studio slots reserved for 10 minutes. Complete payment to confirm.',
+    message:
+      'Booking is pending payment. Availability will be checked again when payment is verified.',
     data: booking
   });
 });

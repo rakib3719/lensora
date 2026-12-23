@@ -100,7 +100,7 @@ export const envSchema = z.object({
       .string()
       .length(3)
       .transform((value) => value.toUpperCase())
-      .default('BDT')
+      .default('USD')
   ),
   LOG_LEVEL: z.preprocess(emptyToUndefined, z.enum(['error', 'warn', 'info', 'debug']).optional()),
   APP_BASE_URL: optionalUrlString()

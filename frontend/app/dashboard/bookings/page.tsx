@@ -81,7 +81,9 @@ function BookingsContent() {
         })
         .catch(() => undefined);
     } else if (checkoutState === 'cancelled') {
-      toast.info('Stripe checkout was cancelled. Your hold remains active until expiration.');
+      toast.info(
+        'Stripe checkout was cancelled. You can safely pay this pending booking later if its slots remain available.'
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutState, checkoutBookingId, checkoutSessionId]);
@@ -93,7 +95,9 @@ function BookingsContent() {
     limit: 10,
   };
 
-  const creatorQuery = useMyBookings(queryParams, { enabled: Boolean(user && !isOwner && !isAdmin) });
+  const creatorQuery = useMyBookings(queryParams, {
+    enabled: Boolean(user && !isOwner && !isAdmin),
+  });
   const ownerQuery = useOwnerBookings(queryParams, { enabled: Boolean(user && isOwner) });
   const adminQuery = useAdminBookings(queryParams, { enabled: Boolean(user && isAdmin) });
 
@@ -156,7 +160,7 @@ function BookingsContent() {
                 : 'Booking History & Receipts'}
           </h1>
           <p className="text-sm text-[#A3A3A3]">
-            All session dates and hours displayed in Asia/Dhaka with BDT totals.
+            All session dates and hours are displayed in Asia/Dhaka; amounts are USD.
           </p>
         </div>
 
@@ -193,7 +197,7 @@ function BookingsContent() {
           className="h-10 rounded-xl bg-[#0D0D0D] border border-[#292929] px-3 text-xs text-[#FAFAFA] focus:outline-none focus:border-[#FF6B2C] cursor-pointer"
         >
           <option value="">All Statuses</option>
-          <option value="PENDING">Pending Hold</option>
+          <option value="PENDING">Pending Payment</option>
           <option value="CONFIRMED">Confirmed</option>
           <option value="COMPLETED">Completed</option>
           <option value="CANCELLED">Cancelled</option>
@@ -217,8 +221,8 @@ function BookingsContent() {
           <h2 className="text-base font-semibold text-[#FAFAFA]">No bookings found</h2>
           <p className="text-xs text-[#A3A3A3] max-w-md mx-auto">
             {isOwner
-              ? 'Confirmed and held creator reservations for your studios will appear here.'
-              : 'Explore Dhaka studios to hold consecutive hourly slots and complete verified checkout.'}
+              ? 'Confirmed creator reservations for your studios will appear here.'
+              : 'Explore Dhaka studios, save a pending booking, and pay when the slots are still available.'}
           </p>
         </div>
       ) : (
@@ -276,8 +280,9 @@ function BookingsContent() {
                     </p>
                     {(isOwner || isAdmin) && (
                       <p className="text-xs text-[#A3A3A3] mt-1">
-                        Creator: <strong className="text-[#FAFAFA]">{booking.creator.fullName}</strong>{' '}
-                        ({booking.creator.email})
+                        Creator:{' '}
+                        <strong className="text-[#FAFAFA]">{booking.creator.fullName}</strong> (
+                        {booking.creator.email})
                       </p>
                     )}
                     {booking.equipmentSummary !== 'None' && (
@@ -371,7 +376,8 @@ function BookingsContent() {
           <DialogHeader>
             <DialogTitle>Cancel Booking {cancelTarget?.bookingReference}</DialogTitle>
             <DialogDescription className="text-xs text-[#A3A3A3]">
-              Reserved hourly slots will be released back to the studio calendar immediately.
+              Pending bookings do not reserve inventory. Confirmed slots are released when
+              cancellation is allowed.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleConfirmCancel} className="space-y-4">

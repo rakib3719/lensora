@@ -77,9 +77,9 @@ const roomInputSchema = z.object({
   hourlyRate: z.coerce
     .number()
     .int('Hourly rate must be an integer in minor units (paisa).')
-    .min(100, 'Hourly rate must be at least 1 BDT (100 paisa).')
+    .min(1, 'Hourly rate must be at least 1 cent.')
     .max(100000000),
-  currency: z.string().trim().length(3).default('BDT'),
+  currency: z.literal('USD').default('USD'),
   isActive: z.boolean().default(true),
   schedule: roomScheduleSchema
 });

@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-23 (Asia/Dhaka)
 
+## Payment rules revision — 2026-12-23
+
+- New booking and payment defaults are USD integer cents. Existing BDT records remain unchanged as historical records and are deliberately not converted or re-labelled.
+- A `PENDING` booking does not claim slots. Checkout checks availability before creating a Stripe test-mode session; verified payment atomically claims slots, confirms exactly one booking, and cancels overlapping pending bookings.
+- Stripe webhooks use the raw-body endpoint `/api/v1/payments/stripe/webhook`. Conflicting successful payments are recorded for automatic refund/reconciliation rather than displacing a confirmed reservation.
+- The additive migration introduces owner wallets, immutable earnings ledger entries (10% platform commission / 90% owner earnings), and withdrawal-request storage. It must be deployed before wallet features are exposed.
+
 ## 1. Repository & Workspace Baseline
 
 - **Git topology:** Single repository rooted at `/home/rakib/Projects/lensora` on branch `main` (tracking `origin/main`), containing two independent Node/TypeScript applications (`backend/` and `frontend/`) with separate `package.json`, `package-lock.json`, and `tsconfig.json` files.
@@ -168,7 +175,7 @@ Last updated: 2026-12-23 (Asia/Dhaka)
 - **Idempotent 13-Studio / 14-Room Dhaka Seed & Cloudflare R2 Media:**
   - Optimized 14 local studio photographs into `backend/prisma/seed-assets/` and added `backend/prisma/demoStudiosSeed.ts` so `npm run db:seed` uploads covers and galleries to Cloudflare R2 before persisting DB records across all 6 studio categories.
 - **Public Discovery, Booking Holds, Verified Stripe Webhooks, Receipts & Branded Emails:**
-  - Added public discovery endpoints (`GET /api/v1/studios`, `/studios/:slug`, `/studios/:slug/rooms/:roomId/availability`, `POST /studios/:studioId/favourite`), transactional 10-minute booking holds (`POST /api/v1/bookings/hold`) with `409` next-consecutive-slot suggestions, cancellation (`POST /api/v1/bookings/:bookingId/cancel`), downloadable `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and raw-body verified Stripe Checkout + webhook fulfillment (`POST /api/v1/payments/checkout`, `POST /api/v1/payments/verify-session`, `POST /api/v1/payments/webhook`).
+  - Added public discovery endpoints (`GET /api/v1/studios`, `/studios/:slug`, `/studios/:slug/rooms/:roomId/availability`, `POST /studios/:studioId/favourite`), pending-payment bookings (`POST /api/v1/bookings/hold`) with `409` next-consecutive-slot suggestions, cancellation (`POST /api/v1/bookings/:bookingId/cancel`), downloadable `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and raw-body verified Stripe Checkout + webhook fulfillment (`POST /api/v1/payments/checkout`, `POST /api/v1/payments/verify-session`, `POST /api/v1/payments/stripe/webhook`).
   - Built `/explore`, `/studios/[slug]`, `/dashboard/bookings`, updated `/` homepage with public Featured Studios + `/explore` search routing, centered dashboard forms, and redesigned all transactional emails using `backend/src/app/utils/emailTemplates.ts`.
 
 ## 9. Exact Next Command

@@ -7,7 +7,6 @@ import config, { requireStripeConfig } from '../../config';
 import AppError from '../../errors/AppError';
 import { sendBookingConfirmedCreatorEmail, sendBookingNewOwnerEmail } from '../../utils/email';
 import { formatBookingRecord, getAuthorizedBookingById } from '../bookings/bookings.service';
-import { releaseExpiredBookingHolds } from '../bookings/bookings.helpers';
 
 const getStripeClient = (): { stripe: Stripe; webhookSecret: string } => {
   let stripeCfg: ReturnType<typeof requireStripeConfig>;
@@ -19,6 +18,9 @@ const getStripeClient = (): { stripe: Stripe; webhookSecret: string } => {
       'Stripe test-mode payments are not configured yet. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in backend/.env.'
     );
   }
+  if (!stripeCfg.STRIPE_SECRET_KEY.startsWith('sk_test_')) {
+    throw new AppError(503, 'Lensora only permits Stripe test-mode secret keys.');
+  }
 
   return {
     stripe: new Stripe(stripeCfg.STRIPE_SECRET_KEY),
@@ -27,7 +29,6 @@ const getStripeClient = (): { stripe: Stripe; webhookSecret: string } => {
 };
 
 export const createStripeCheckoutForBooking = async (creatorId: string, bookingId: string) => {
-  await releaseExpiredBookingHolds();
   const prisma = getPrismaClient();
 
   const booking = await prisma.booking.findUnique({
@@ -37,7 +38,6 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
       bookingReference: true,
       creatorId: true,
       status: true,
-      expiresAt: true,
       duration: true,
       hourlyRate: true,
       subtotal: true,
@@ -62,6 +62,7 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
           equipment: { select: { name: true } }
         }
       },
+      bookingSlots: { select: { slotId: true, slot: { select: { status: true } } } },
       payments: {
         where: { status: { in: ['PENDING', 'PAID'] } },
         orderBy: { createdAt: 'desc' },
@@ -71,7 +72,7 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
   });
 
   if (!booking) {
-    throw new AppError(404, 'Booking hold not found.');
+    throw new AppError(404, 'Booking not found.');
   }
 
   if (booking.creatorId !== creatorId) {
@@ -82,12 +83,14 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
     throw new AppError(409, 'This booking is already paid and confirmed.');
   }
 
-  const now = new Date();
-  if (booking.status !== 'PENDING' || !booking.expiresAt || booking.expiresAt <= now) {
-    throw new AppError(
-      409,
-      'Your 10-minute reservation hold has expired. Please select your slots again.'
-    );
+  if (booking.status !== 'PENDING') {
+    throw new AppError(409, 'Only an active pending-payment booking can be paid.');
+  }
+  if (booking.currency.toUpperCase() !== 'USD') {
+    throw new AppError(409, 'Legacy non-USD bookings cannot be charged through the USD checkout.');
+  }
+  if (booking.bookingSlots.some(({ slot }) => slot.status !== 'AVAILABLE')) {
+    throw new AppError(409, 'These slots are no longer available. Payment was not started.');
   }
 
   const { stripe } = getStripeClient();
@@ -136,7 +139,7 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
     }
   }
 
-  // Stripe enforces a 30-minute minimum checkout expires_at; our 10-min hold expiry is strictly enforced on fulfillment.
+  // Stripe Checkout requires a minimum 30-minute session. Inventory is revalidated on payment.
   const stripeExpiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 60;
 
   const session = await stripe.checkout.sessions.create(
@@ -238,6 +241,45 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
   const slotIds = booking.bookingSlots.map((bs) => bs.slotId);
 
   const outcome = await prisma.$transaction(async (tx) => {
+    const currentPayment = await tx.payment.findUnique({
+      where: { id: payment.id },
+      select: { status: true }
+    });
+    if (currentPayment?.status === 'PAID') {
+      return { confirmedNow: false, alreadyConfirmed: true, needsRefund: false };
+    }
+
+    const claim = await tx.slot.updateMany({
+      where: {
+        id: { in: slotIds },
+        roomId: booking.roomId,
+        status: 'AVAILABLE'
+      },
+      data: { status: 'BOOKED', heldUntil: null, currentBookingId: booking.id }
+    });
+
+    if (claim.count !== slotIds.length) {
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: 'PAID',
+          paidAt: now,
+          providerPaymentId: params.paymentIntentId ?? payment.providerPaymentId,
+          failureReason: 'Slots became unavailable before payment allocation; refund required.'
+        }
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: booking.creatorId,
+          action: 'PAYMENT_CONFLICT_REFUND_REQUIRED',
+          resourceType: 'Payment',
+          resourceId: payment.id,
+          metadata: { bookingId: booking.id }
+        }
+      });
+      return { confirmedNow: false, alreadyConfirmed: false, needsRefund: true };
+    }
+
     const confirmedBookings = await tx.booking.updateMany({
       where: {
         id: booking.id,
@@ -251,13 +293,17 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
     });
 
     if (confirmedBookings.count !== 1) {
+      await tx.slot.updateMany({
+        where: { id: { in: slotIds }, currentBookingId: booking.id, status: 'BOOKED' },
+        data: { status: 'AVAILABLE', currentBookingId: null }
+      });
       await tx.payment.update({
         where: { id: payment.id },
         data: {
           status: 'PAID',
           paidAt: now,
           providerPaymentId: params.paymentIntentId ?? payment.providerPaymentId,
-          failureReason: 'Late settlement after hold expiration — flagged for refund/review.'
+          failureReason: 'Booking is no longer payable; refund required.'
         }
       });
 
@@ -271,22 +317,7 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
         }
       });
 
-      return { confirmedNow: false };
-    }
-
-    if (slotIds.length > 0) {
-      await tx.slot.updateMany({
-        where: {
-          id: { in: slotIds },
-          roomId: booking.roomId,
-          OR: [{ currentBookingId: booking.id }, { status: 'HELD' }]
-        },
-        data: {
-          status: 'BOOKED',
-          heldUntil: null,
-          currentBookingId: booking.id
-        }
-      });
+      return { confirmedNow: false, alreadyConfirmed: false, needsRefund: true };
     }
 
     await tx.payment.update({
@@ -296,6 +327,52 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
         paidAt: now,
         providerSessionId: params.sessionId,
         providerPaymentId: params.paymentIntentId
+      }
+    });
+
+    // One successful payment has one immutable 10% commission allocation.
+    const platformFee = Math.round(payment.amount * 0.1);
+    const ownerEarnings = payment.amount - platformFee;
+    const wallet = await tx.ownerWallet.upsert({
+      where: { ownerId: booking.room.studio.ownerId },
+      create: {
+        ownerId: booking.room.studio.ownerId,
+        currency: payment.currency,
+        availableAmount: ownerEarnings,
+        earnedAmount: ownerEarnings
+      },
+      update: {
+        availableAmount: { increment: ownerEarnings },
+        earnedAmount: { increment: ownerEarnings }
+      },
+      select: { id: true }
+    });
+    await tx.walletTransaction.create({
+      data: {
+        walletId: wallet.id,
+        bookingId: booking.id,
+        paymentId: payment.id,
+        type: 'BOOKING_EARNING',
+        amount: payment.amount,
+        currency: payment.currency,
+        platformFee,
+        ownerEarnings,
+        reference: `WAL-${payment.paymentReference}`
+      }
+    });
+
+    await tx.booking.updateMany({
+      where: {
+        id: { not: booking.id },
+        roomId: booking.roomId,
+        status: 'PENDING',
+        startTime: { lt: booking.endTime },
+        endTime: { gt: booking.startTime }
+      },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: now,
+        cancellationReason: 'Slots were confirmed by another creator before payment.'
       }
     });
 
@@ -330,7 +407,7 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
       }
     });
 
-    return { confirmedNow: true };
+    return { confirmedNow: true, alreadyConfirmed: false, needsRefund: false };
   });
 
   if (outcome.confirmedNow) {
@@ -364,7 +441,30 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
     }).catch(() => undefined);
   }
 
-  return { alreadyConfirmed: false, confirmedNow: outcome.confirmedNow, bookingId: booking.id };
+  if (outcome.needsRefund && params.paymentIntentId) {
+    try {
+      const { stripe } = getStripeClient();
+      await stripe.refunds.create(
+        { payment_intent: params.paymentIntentId },
+        { idempotencyKey: `refund_${payment.id}` }
+      );
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: 'REFUNDED',
+          failureReason: 'Automatically refunded: inventory was unavailable.'
+        }
+      });
+    } catch {
+      // The committed audit entry retains this for the admin reconciliation queue.
+    }
+  }
+
+  return {
+    alreadyConfirmed: outcome.alreadyConfirmed,
+    confirmedNow: outcome.confirmedNow,
+    bookingId: booking.id
+  };
 };
 
 export const handleStripeWebhookEvent = async (rawBody: Buffer, signatureHeader: string) => {
@@ -427,7 +527,6 @@ export const handleStripeWebhookEvent = async (rawBody: Buffer, signatureHeader:
           failureReason: 'Stripe checkout session expired.'
         }
       });
-      await releaseExpiredBookingHolds();
     }
 
     await prisma.paymentEvent.update({

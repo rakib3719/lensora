@@ -108,7 +108,7 @@ export const renderLensoraEmailLayout = (params: LensoraEmailLayoutParams): stri
           <tr>
             <td style="background-color: #0D0D0D; padding: 18px 28px; border-top: 1px solid #292929;">
               <p style="margin: 0 0 6px 0; font-size: 12px; color: #A3A3A3;">
-                Lensora • Verified Hourly Creative Studios in Dhaka (Asia/Dhaka • BDT)
+                Lensora • Verified Hourly Creative Studios in Dhaka (Asia/Dhaka • USD)
               </p>
               <p style="margin: 0; font-size: 11px; color: #737373;">
                 Need assistance? Contact <a href="mailto:support@lensora.studio" style="color: #FF6B2C; text-decoration: none;">support@lensora.studio</a>

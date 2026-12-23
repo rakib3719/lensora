@@ -61,6 +61,22 @@ enum PaymentStatus {
   PARTIALLY_REFUNDED
 }
 
+enum WalletTransactionType {
+  BOOKING_EARNING
+  REFUND_DEBIT
+  WITHDRAWAL_RESERVED
+  WITHDRAWAL_RELEASED
+  WITHDRAWAL_PAID
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PAID
+  CANCELLED
+}
+
 enum EquipmentPricingType {
   PER_HOUR
   PER_SESSION
@@ -93,6 +109,8 @@ model User {
   favourites              Favourite[]
   notifications           Notification[]
   auditLogs               AuditLog[]               @relation("ActorAuditLogs")
+  wallet                  OwnerWallet?
+  withdrawals             WithdrawalRequest[]      @relation("WithdrawalOwner")
 
   @@index([role, status])
   @@map("users")
@@ -230,7 +248,7 @@ model StudioRoom {
   description      String?
   capacity         Int
   hourlyRate       Int
-  currency         String    @default("BDT")
+  currency         String    @default("USD")
   isActive         Boolean   @default(true)
   isBlockedByAdmin Boolean   @default(false)
   adminBlockReason String?
@@ -355,7 +373,7 @@ model Booking {
   subtotal           Int
   equipmentTotal     Int           @default(0)
   totalAmount        Int
-  currency           String        @default("BDT")
+  currency           String        @default("USD")
   status             BookingStatus @default(PENDING)
   expiresAt          DateTime?     @db.Timestamptz(6)
   confirmedAt        DateTime?     @db.Timestamptz(6)
@@ -422,7 +440,7 @@ model Payment {
   providerSessionId String?       @unique
   providerPaymentId String?
   amount            Int
-  currency          String        @default("BDT")
+  currency          String        @default("USD")
   status            PaymentStatus @default(PENDING)
   failureReason     String?
   paidAt            DateTime?     @db.Timestamptz(6)
@@ -433,6 +451,69 @@ model Payment {
 
   @@index([bookingId, status])
   @@map("payments")
+}
+
+model OwnerWallet {
+  id              String              @id @default(uuid())
+  ownerId         String              @unique
+  currency        String              @default("USD")
+  availableAmount Int                 @default(0)
+  reservedAmount  Int                 @default(0)
+  earnedAmount    Int                 @default(0)
+  withdrawnAmount Int                 @default(0)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @db.Timestamptz(6)
+
+  owner        User                @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  transactions WalletTransaction[]
+  withdrawals  WithdrawalRequest[]
+
+  @@map("owner_wallets")
+}
+
+model WalletTransaction {
+  id              String                @id @default(uuid())
+  walletId        String
+  bookingId       String?
+  paymentId       String?               @unique
+  withdrawalId    String?
+  type            WalletTransactionType
+  amount          Int
+  currency        String                @default("USD")
+  platformFee     Int                   @default(0)
+  ownerEarnings   Int                   @default(0)
+  reference       String                @unique
+  metadata        Json?
+  createdAt       DateTime              @default(now()) @db.Timestamptz(6)
+
+  wallet OwnerWallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@index([bookingId])
+  @@map("wallet_transactions")
+}
+
+model WithdrawalRequest {
+  id                   String           @id @default(uuid())
+  ownerId              String
+  walletId             String
+  amount               Int
+  currency             String           @default("USD")
+  encryptedBankDetails String
+  status               WithdrawalStatus @default(PENDING)
+  rejectionReason      String?
+  reviewedById         String?
+  reviewedAt           DateTime?        @db.Timestamptz(6)
+  paidAt               DateTime?        @db.Timestamptz(6)
+  createdAt            DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime         @updatedAt @db.Timestamptz(6)
+
+  owner  User        @relation("WithdrawalOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  wallet OwnerWallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([ownerId, status, createdAt])
+  @@index([status, createdAt])
+  @@map("withdrawal_requests")
 }
 
 model PaymentEvent {

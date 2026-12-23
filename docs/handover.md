@@ -2,6 +2,10 @@
 
 Last updated: 2026-12-23 (Asia/Dhaka)
 
+## Payment model revision (2026-12-23)
+
+Pending bookings are intentionally non-exclusive: creators can pay later, but payment is refused if slots are no longer available. The Stripe webhook path is `/api/v1/payments/stripe/webhook`; only an `sk_test_` key is accepted. New monetary defaults are USD cents, while existing BDT data remains historical and requires a separately approved conversion plan. Deploy migration `20261223130000_usd_pending_payments_wallets` before enabling the new owner wallet ledger and withdrawal-request tables.
+
 ## 1. Repository & App Structure
 
 - **Root:** `/Users/syedrakibhasan/rkb/lensora` (independent `backend/` and `frontend/` Node/TypeScript projects — no root `package.json`).
@@ -25,7 +29,7 @@ Last updated: 2026-12-23 (Asia/Dhaka)
 ### Public Discovery, 10-Minute Booking Holds, Verified Stripe Checkout & Receipts
 - Public marketplace routes (`/`, `/explore`, `/studios/[slug]`) call `/api/v1/studios*` cleanly with no authentication required; logging in is prompted only when holding slots or toggling favourites.
 - `POST /api/v1/bookings/hold` validates consecutive Asia/Dhaka hours, computes server-side BDT minor-unit totals (`hourlyRate * duration + equipmentTotal`), atomically claims `Slot` rows for 10 minutes inside a PostgreSQL transaction backed by `bookings_active_room_no_overlap_excl`, and returns `409` with `nextAvailable` suggestions on conflicts.
-- `POST /api/v1/payments/checkout` and `POST /api/v1/payments/webhook` verify Stripe signatures (`express.raw` mounted before `express.json()`), deduplicate via `PaymentEvent`, generate pure-Node `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and dispatch branded dark-theme HTML emails (`emailTemplates.ts`).
+- `POST /api/v1/payments/checkout` and `POST /api/v1/payments/stripe/webhook` verify Stripe signatures (`express.raw` mounted before `express.json()`), deduplicate via `PaymentEvent`, generate pure-Node `%PDF-1.4` receipts (`GET /api/v1/bookings/:bookingId/receipt`), and dispatch branded dark-theme HTML emails (`emailTemplates.ts`).
 
 ## 3. Required Environment Variables
 

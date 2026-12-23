@@ -1,7 +1,7 @@
 export const API_PREFIX = '/api/v1';
 
 export const DEFAULT_TIMEZONE = 'Asia/Dhaka';
-export const DEFAULT_CURRENCY = 'BDT';
+export const DEFAULT_CURRENCY = 'USD';
 export const DEFAULT_BOOKING_HOLD_MINUTES = 10;
 
 export const JWT_ISSUER = 'lensora-api';

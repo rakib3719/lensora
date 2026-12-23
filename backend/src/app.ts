@@ -30,7 +30,7 @@ app.use(cors(corsOptions));
 app.use(cookieParser());
 
 app.post(
-  `${API_PREFIX}/payments/webhook`,
+  `${API_PREFIX}/payments/stripe/webhook`,
   express.raw({ type: 'application/json' }),
   stripeWebhook
 );

@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 
 import { getPrismaClient } from '../../../lib/prisma';
-import config from '../../config';
 import AppError from '../../errors/AppError';
 import {
   dhakaDateHourToUtc,
@@ -11,11 +10,7 @@ import {
 } from '../../utils/dhakaTime';
 import { sendBookingCancelledEmail } from '../../utils/email';
 import { generateBookingReceiptPdf } from '../../utils/receiptPdf';
-import {
-  findNextConsecutiveOpening,
-  formatMinorBdt,
-  releaseExpiredBookingHolds
-} from './bookings.helpers';
+import { findNextConsecutiveOpening, formatMinorBdt } from './bookings.helpers';
 import type { CreateBookingHoldInput, ListBookingsQuery } from './bookings.validation';
 
 const BOOKING_DETAILS_SELECT = {
@@ -171,7 +166,6 @@ export const formatBookingRecord = <
 };
 
 export const createBookingHold = async (creatorId: string, input: CreateBookingHoldInput) => {
-  await releaseExpiredBookingHolds(input.roomId);
   const prisma = getPrismaClient();
 
   const room = await prisma.studioRoom.findUnique({
@@ -221,6 +215,12 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
   if (room.studio.ownerId === creatorId) {
     throw new AppError(400, 'Studio owners cannot book their own studio rooms.');
   }
+  if (room.currency.toUpperCase() !== 'USD') {
+    throw new AppError(
+      409,
+      'This legacy room is not yet priced in USD. Its historical currency has been preserved and it cannot accept new payments until migrated.'
+    );
+  }
 
   const now = new Date();
   const parsedHours = input.startHours.map(parseHourString);
@@ -233,8 +233,6 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
   }
 
   const duration = parsedHours.length;
-  const holdMinutes = config.app.bookingHoldMinutes;
-  const expiresAt = new Date(now.getTime() + holdMinutes * 60 * 1000);
   const bookingReference = `LNS-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
   const throwSlotConflict = async () => {
@@ -255,7 +253,6 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
   let createdBooking;
   try {
     createdBooking = await prisma.$transaction(async (tx) => {
-      const txNow = new Date();
       const targetSlots = await tx.slot.findMany({
         where: {
           roomId: room.id,
@@ -264,8 +261,7 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
         select: {
           id: true,
           startTime: true,
-          status: true,
-          heldUntil: true
+          status: true
         },
         orderBy: { startTime: 'asc' }
       });
@@ -275,10 +271,7 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
       }
 
       for (const s of targetSlots) {
-        const eligible =
-          s.status === 'AVAILABLE' ||
-          (s.status === 'HELD' && s.heldUntil !== null && s.heldUntil <= txNow);
-        if (!eligible) {
+        if (s.status !== 'AVAILABLE') {
           return null;
         }
       }
@@ -316,15 +309,14 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
 
         const eqMap = new Map(eqRows.map((row) => [row.id, row]));
 
-        // Check concurrent reserved quantities in overlapping active bookings
+        // Pending payment does not reserve inventory or equipment.
         const overlappingBookings = await tx.bookingEquipment.findMany({
           where: {
             equipmentId: { in: requestedIds },
             booking: {
-              status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+              status: { in: ['CONFIRMED', 'CHECKED_IN'] },
               startTime: { lt: bookingEnd },
-              endTime: { gt: bookingStart },
-              OR: [{ status: { not: 'PENDING' } }, { expiresAt: { gt: txNow } }]
+              endTime: { gt: bookingStart }
             }
           },
           select: {
@@ -382,7 +374,7 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
           totalAmount,
           currency: room.currency,
           status: 'PENDING',
-          expiresAt,
+          expiresAt: null,
           bookingSlots: {
             createMany: {
               data: targetSlots.map((slot) => ({
@@ -404,28 +396,10 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
         select: { id: true }
       });
 
-      const slotIds = targetSlots.map((s) => s.id);
-      const claimed = await tx.slot.updateMany({
-        where: {
-          id: { in: slotIds },
-          roomId: room.id,
-          OR: [{ status: 'AVAILABLE' }, { status: 'HELD', heldUntil: { lte: txNow } }]
-        },
-        data: {
-          status: 'HELD',
-          heldUntil: expiresAt,
-          currentBookingId: booking.id
-        }
-      });
-
-      if (claimed.count !== duration) {
-        throw new Error('SLOT_CLAIM_CONFLICT');
-      }
-
       await tx.auditLog.create({
         data: {
           actorId: creatorId,
-          action: 'BOOKING_HOLD_CREATED',
+          action: 'BOOKING_PENDING_PAYMENT_CREATED',
           resourceType: 'Booking',
           resourceId: booking.id,
           metadata: {
@@ -462,7 +436,6 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
 };
 
 const listScopedBookings = async (where: Record<string, unknown>, query: ListBookingsQuery) => {
-  await releaseExpiredBookingHolds();
   const prisma = getPrismaClient();
 
   if (query.status) {
@@ -533,7 +506,6 @@ export const getAuthorizedBookingById = async (
   bookingId: string,
   actor: { userId: string; role: string }
 ) => {
-  await releaseExpiredBookingHolds();
   const prisma = getPrismaClient();
 
   const booking = await prisma.booking.findUnique({
@@ -561,7 +533,6 @@ export const cancelAuthorizedBooking = async (
   actor: { userId: string; role: string },
   reason: string
 ) => {
-  await releaseExpiredBookingHolds();
   const prisma = getPrismaClient();
 
   const booking = await prisma.booking.findUnique({
@@ -623,7 +594,8 @@ export const cancelAuthorizedBooking = async (
         where: {
           id: { in: slotIds },
           roomId: booking.roomId,
-          OR: [{ currentBookingId: booking.id }, { status: { in: ['HELD', 'BOOKED'] } }]
+          currentBookingId: booking.id,
+          status: 'BOOKED'
         },
         data: {
           status: 'AVAILABLE',
@@ -636,7 +608,7 @@ export const cancelAuthorizedBooking = async (
     if (paidPayment) {
       await tx.payment.update({
         where: { id: paidPayment.id },
-        data: { status: 'REFUNDED' }
+        data: { failureReason: 'Cancellation refund requires provider/admin reconciliation.' }
       });
     }
 
