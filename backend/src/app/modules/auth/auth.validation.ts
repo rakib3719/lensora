@@ -52,6 +52,35 @@ export const googleStartQuerySchema = z.object({
   })
 });
 
+export const changePasswordSchema = z.object({
+  body: z
+    .object({
+      currentPassword: z.string().min(1).optional(),
+      newPassword: passwordSchema
+    })
+    .strict()
+});
+
+export const forgotPasswordSchema = z.object({
+  body: z
+    .object({
+      email: z.string().trim().toLowerCase().email('Please provide a valid email address.')
+    })
+    .strict()
+});
+
+export const resetPasswordSchema = z.object({
+  body: z
+    .object({
+      token: z.string().trim().min(16, 'Invalid password reset token.'),
+      newPassword: passwordSchema
+    })
+    .strict()
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>['body'];
 export type LoginInput = z.infer<typeof loginSchema>['body'];
 export type GoogleStartQuery = z.infer<typeof googleStartQuerySchema>['query'];
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>['body'];
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>['body'];
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>['body'];

@@ -219,7 +219,9 @@ export const buildConfig = (parsed: ParsedEnv): AppConfig => {
     google: {
       clientId: parsed.GOOGLE_CLIENT_ID,
       clientSecret: parsed.GOOGLE_CLIENT_SECRET,
-      callbackUrl: parsed.GOOGLE_CALLBACK_URL ?? `${appBaseUrl}/api/v1/auth/google/callback`
+      callbackUrl:
+        parsed.GOOGLE_CALLBACK_URL?.replace(/\/+$/, '') ??
+        `${appBaseUrl}/api/v1/auth/google/callback`
     },
     email: {
       smtpHost: parsed.SMTP_HOST,
