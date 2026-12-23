@@ -10,6 +10,7 @@ import { API_PREFIX } from './app/constants';
 import globalErrorHandler from './app/middlewares/globalErrorHandler';
 import notFound from './app/middlewares/notFound';
 import requestLogger from './app/middlewares/requestLogger';
+import { stripeWebhook } from './app/modules/payments/payments.controller';
 import router from './app/routes';
 import sendResponse from './app/utils/sendResponse';
 
@@ -28,8 +29,11 @@ app.use(helmet());
 app.use(cors(corsOptions));
 app.use(cookieParser());
 
-// Future Stripe webhook routes using express.raw({ type: 'application/json' })
-// must be mounted here before express.json() parses the request body.
+app.post(
+  `${API_PREFIX}/payments/webhook`,
+  express.raw({ type: 'application/json' }),
+  stripeWebhook
+);
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
