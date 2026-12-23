@@ -92,6 +92,54 @@ export function StudioDetailsModal({ studio, open, onClose }: StudioDetailsModal
             </p>
           </div>
 
+          {/* Facilities & Equipment */}
+          {((studio.facilities && studio.facilities.length > 0) ||
+            (studio.equipment && studio.equipment.length > 0)) && (
+            <div className="grid sm:grid-cols-2 gap-4">
+              {studio.facilities && studio.facilities.length > 0 && (
+                <div className="rounded-2xl border border-white/10 bg-[#0A0A0D] p-4 space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#8E8B94]">
+                    Included Facilities ({studio.facilities.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {studio.facilities.map(({ facility }) => (
+                      <span
+                        key={facility.id}
+                        className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-[#E4E0D8]"
+                      >
+                        {facility.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {studio.equipment && studio.equipment.length > 0 && (
+                <div className="rounded-2xl border border-white/10 bg-[#0A0A0D] p-4 space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#8E8B94]">
+                    Add-On Equipment ({studio.equipment.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {studio.equipment.map((eq) => (
+                      <div
+                        key={eq.id}
+                        className="flex items-center justify-between text-xs text-[#D4D1CB]"
+                      >
+                        <span className="truncate pr-2">
+                          {eq.name} (×{eq.availableQuantity})
+                        </span>
+                        <span className="font-semibold tabular-nums text-[#FAFAFA] shrink-0">
+                          {formatBdtFromMinor(eq.price)}
+                          {eq.pricingType === 'PER_HOUR' ? '/hr' : '/session'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Gallery Images Section */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
