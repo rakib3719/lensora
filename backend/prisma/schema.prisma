@@ -258,6 +258,7 @@ model StudioRoom {
 
   studio            Studio             @relation(fields: [studioId], references: [id], onDelete: Cascade)
   availabilityRules AvailabilityRule[]
+  dateBlocks        RoomDateBlock[]
   slots             Slot[]
   bookings          Booking[]
 
@@ -337,6 +338,19 @@ model AvailabilityRule {
 
   @@index([roomId, dayOfWeek, isActive])
   @@map("availability_rules")
+}
+
+model RoomDateBlock {
+  id        String   @id @default(uuid())
+  roomId    String
+  date      DateTime @db.Date
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  room StudioRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, date])
+  @@index([date])
+  @@map("room_date_blocks")
 }
 
 model Slot {

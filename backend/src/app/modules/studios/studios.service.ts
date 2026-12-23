@@ -341,15 +341,6 @@ export const createOwnerStudio = async (ownerId: string, input: CreateOwnerStudi
 
   const slug = slugifyStudioName(input.name, crypto.randomBytes(3).toString('hex'));
   const openDays = computeOpenDays(input.room.schedule.allDaysOpen, input.room.schedule.offDays);
-  const generatedSlots = generateHourlySlotsFromSchedule({
-    openDays,
-    startTime: input.room.schedule.startTime,
-    endTime: input.room.schedule.endTime,
-    recurringUnavailableHours: input.room.schedule.recurringUnavailableHours,
-    blockedDateSlots: input.room.schedule.blockedDateSlots,
-    blockedDates: input.room.schedule.blockedDates,
-    horizonDays: input.room.schedule.horizonDays
-  });
 
   const sortedImages = input.images.map((img, index) => ({
     imageUrl: img.imageUrl,
@@ -423,21 +414,7 @@ export const createOwnerStudio = async (ownerId: string, input: CreateOwnerStudi
                 isActive: openDays.includes(dayOfWeek)
               }))
             }
-          },
-          ...(generatedSlots.length > 0
-            ? {
-                slots: {
-                  createMany: {
-                    data: generatedSlots.map((slot) => ({
-                      startTime: slot.startTime,
-                      endTime: slot.endTime,
-                      status: slot.status
-                    })),
-                    skipDuplicates: true
-                  }
-                }
-              }
-            : {})
+          }
         }
       }
     },
@@ -722,15 +699,6 @@ export const createOwnerRoom = async (
   const prisma = getPrismaClient();
 
   const openDays = computeOpenDays(input.schedule.allDaysOpen, input.schedule.offDays);
-  const generatedSlots = generateHourlySlotsFromSchedule({
-    openDays,
-    startTime: input.schedule.startTime,
-    endTime: input.schedule.endTime,
-    recurringUnavailableHours: input.schedule.recurringUnavailableHours,
-    blockedDateSlots: input.schedule.blockedDateSlots,
-    blockedDates: input.schedule.blockedDates,
-    horizonDays: input.schedule.horizonDays
-  });
 
   return prisma.studioRoom.create({
     data: {
@@ -750,21 +718,7 @@ export const createOwnerRoom = async (
             isActive: openDays.includes(dayOfWeek)
           }))
         }
-      },
-      ...(generatedSlots.length > 0
-        ? {
-            slots: {
-              createMany: {
-                data: generatedSlots.map((slot) => ({
-                  startTime: slot.startTime,
-                  endTime: slot.endTime,
-                  status: slot.status
-                })),
-                skipDuplicates: true
-              }
-            }
-          }
-        : {})
+      }
     },
     include: {
       availabilityRules: { orderBy: { dayOfWeek: 'asc' } },

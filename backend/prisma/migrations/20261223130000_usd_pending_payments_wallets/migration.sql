@@ -4,6 +4,22 @@ ALTER TABLE "studio_rooms" ALTER COLUMN "currency" SET DEFAULT 'USD';
 ALTER TABLE "bookings" ALTER COLUMN "currency" SET DEFAULT 'USD';
 ALTER TABLE "payments" ALTER COLUMN "currency" SET DEFAULT 'USD';
 
+-- Room rates are catalogue prices, not settled financial history. Convert the
+-- legacy paisa display scale to USD cents; Booking/Payment snapshots stay BDT.
+-- Equipment has no currency column, so the legacy-room predicate makes this
+-- conversion idempotent: after rooms are USD a repeat is a no-op.
+UPDATE "equipment" AS e
+SET "price" = GREATEST(100, ROUND(e."price" / 100.0)::INTEGER)
+WHERE EXISTS (
+  SELECT 1 FROM "studio_rooms" AS r
+  WHERE r."studioId" = e."studioId" AND r."currency" = 'BDT'
+);
+
+UPDATE "studio_rooms"
+SET "hourlyRate" = GREATEST(1000, ROUND("hourlyRate" / 100.0)::INTEGER),
+    "currency" = 'USD'
+WHERE "currency" = 'BDT';
+
 -- The former hold model must not leave old pending bookings reserving inventory.
 UPDATE "slots"
 SET "status" = 'AVAILABLE', "heldUntil" = NULL, "currentBookingId" = NULL
@@ -81,3 +97,17 @@ CREATE TABLE "withdrawal_requests" (
 );
 CREATE INDEX "withdrawal_requests_ownerId_status_createdAt_idx" ON "withdrawal_requests"("ownerId", "status", "createdAt");
 CREATE INDEX "withdrawal_requests_status_createdAt_idx" ON "withdrawal_requests"("status", "createdAt");
+
+CREATE TABLE "room_date_blocks" (
+  "id" TEXT NOT NULL,
+  "roomId" TEXT NOT NULL,
+  "date" DATE NOT NULL,
+  "createdAt" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "room_date_blocks_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "room_date_blocks_roomId_date_key" UNIQUE ("roomId", "date"),
+  CONSTRAINT "room_date_blocks_roomId_fkey" FOREIGN KEY ("roomId") REFERENCES "studio_rooms"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX "room_date_blocks_date_idx" ON "room_date_blocks"("date");
+
+-- Remove generated inventory only when it has never become part of history.
+DELETE FROM "slots" WHERE NOT EXISTS (SELECT 1 FROM "booking_slots" WHERE "booking_slots"."slotId" = "slots"."id");

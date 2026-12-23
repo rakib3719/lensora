@@ -478,7 +478,18 @@ export const getPublicRoomAvailability = async (params: {
     orderBy: { startTime: 'asc' }
   });
 
-  const slots = rawSlots.map((slot) => {
+  const sourceSlots =
+    rawSlots.length > 0
+      ? rawSlots
+      : Array.from({ length: 24 }, (_, hour) => ({
+          id: `virtual-${room.id}-${targetDate}-${hour}`,
+          startTime: dhakaDateHourToUtc(targetDate, hour),
+          endTime: dhakaDateHourToUtc(targetDate, hour + 1),
+          status: 'AVAILABLE' as const,
+          heldUntil: null
+        }));
+
+  const slots = sourceSlots.map((slot) => {
     const isPast = slot.startTime.getTime() <= now.getTime();
     const effectiveStatus = isPast
       ? 'UNAVAILABLE'

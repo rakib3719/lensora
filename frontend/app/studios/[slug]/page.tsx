@@ -23,7 +23,7 @@ import {
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { PublicNavbar } from '@/components/public/public-navbar';
@@ -77,8 +77,11 @@ export default function PublicStudioDetailPage() {
   const [selectedHours, setSelectedHours] = useState<string[]>([]);
   const [selectedEquipment, setSelectedEquipment] = useState<Record<string, number>>({});
   const [conflictSuggestion, setConflictSuggestion] = useState<PublicNextOpening | null>(null);
-  const [activeHold, setActiveHold] = useState<BookingRecord | null>(null);
-  const [holdSecondsLeft, setHoldSecondsLeft] = useState<number>(0);
+  // Kept null during the direct-to-checkout flow; pending bookings never create a client hold.
+  const [activeHold] = useState<BookingRecord | null>(null);
+  const holdSecondsLeft = 0;
+  const holdMinutes = 0;
+  const holdRemSeconds = 0;
 
   const activeRoom = useMemo(() => {
     if (!studio?.rooms.length) return null;
@@ -97,23 +100,6 @@ export default function PublicStudioDetailPage() {
     }
   );
 
-  // Sync hold countdown timer cleanly
-  useEffect(() => {
-    if (!activeHold?.expiresAt) {
-      return;
-    }
-    const updateTick = () => {
-      const diff = Math.max(
-        0,
-        Math.floor((new Date(activeHold.expiresAt!).getTime() - Date.now()) / 1000)
-      );
-      setHoldSecondsLeft(diff);
-    };
-    updateTick();
-    const timer = setInterval(updateTick, 1000);
-    return () => clearInterval(timer);
-  }, [activeHold]);
-
   const galleryUrls = useMemo(() => {
     if (!studio) return ['/images/auth-studio.jpg'];
     const urls: string[] = [];
@@ -126,9 +112,9 @@ export default function PublicStudioDetailPage() {
     return urls.length > 0 ? urls : ['/images/auth-studio.jpg'];
   }, [studio]);
 
-  const upcomingDates = useMemo(() => {
+  const bookingDateBounds = useMemo(() => {
     const today = getDhakaTodayStr();
-    return Array.from({ length: 14 }, (_, i) => addDaysStr(today, i));
+    return { min: today, max: addDaysStr(today, 183) };
   }, []);
 
   const handleToggleHour = (hourStr: string) => {
@@ -197,7 +183,7 @@ export default function PublicStudioDetailPage() {
 
   const totalMinor = roomSubtotalMinor + equipmentBreakdown.totalMinor;
 
-  const handleReserveHold = async () => {
+  const handleBookNow = async () => {
     if (!activeRoom) return;
     if (selectedHours.length === 0) {
       toast.error('Select at least 1 available hourly slot.');
@@ -205,13 +191,13 @@ export default function PublicStudioDetailPage() {
     }
 
     if (!user) {
-      toast.info('Please log in or create an account to reserve studio slots.');
+      toast.info('Please log in or create an account to book this studio.');
       router.push(`/login?redirect=${encodeURIComponent(`/studios/${slug}`)}`);
       return;
     }
 
     try {
-      const hold = await createHoldMutation.mutateAsync({
+      const booking = await createHoldMutation.mutateAsync({
         roomId: activeRoom.id,
         date: selectedDate,
         startHours: [...selectedHours].sort(),
@@ -220,9 +206,9 @@ export default function PublicStudioDetailPage() {
           quantity,
         })),
       });
-      setActiveHold(hold);
       setConflictSuggestion(null);
-      toast.success(`Slots locked for 10 minutes! Ref: ${hold.bookingReference}`);
+      const checkout = await createCheckoutMutation.mutateAsync(booking.id);
+      window.location.assign(checkout.checkoutUrl);
     } catch (err: unknown) {
       const axiosData = (err as { response?: { status?: number; data?: ConflictErrorBody } })
         ?.response;
@@ -232,27 +218,22 @@ export default function PublicStudioDetailPage() {
         toast.error(axiosData.data?.message || 'Selected slots are no longer available.');
       } else {
         toast.error(
-          axiosData?.data?.message || 'Unable to hold slots. Check your account role and selection.'
+          axiosData?.data?.message ||
+            'Unable to start checkout. Check your account role and selection.'
         );
       }
     }
   };
 
-  const handleProceedToStripe = async () => {
-    if (!activeHold) return;
-    try {
-      const checkout = await createCheckoutMutation.mutateAsync(activeHold.id);
-      window.location.assign(checkout.checkoutUrl);
-    } catch {
-      // Handled by Axios interceptor (e.g. if Stripe sandbox keys are unconfigured)
-    }
-  };
+  const handleProceedToStripe = async () => undefined;
 
   const handleApplySuggestion = (suggestion: PublicNextOpening) => {
     setSelectedDate(suggestion.date);
     setSelectedHours(suggestion.hours);
     setConflictSuggestion(null);
-    toast.success(`Selected next opening: ${suggestion.date} (${suggestion.startHour}–${suggestion.endHour})`);
+    toast.success(
+      `Selected next opening: ${suggestion.date} (${suggestion.startHour}–${suggestion.endHour})`
+    );
   };
 
   const handleToggleFav = async () => {
@@ -302,9 +283,6 @@ export default function PublicStudioDetailPage() {
   }
 
   const activePhoto = galleryUrls[selectedImageIdx] ?? galleryUrls[0];
-  const holdMinutes = Math.floor(holdSecondsLeft / 60);
-  const holdRemSeconds = holdSecondsLeft % 60;
-
   return (
     <div className="min-h-screen bg-[#0D0D0D] text-[#FAFAFA] pb-24 lg:pb-12">
       <PublicNavbar />
@@ -536,27 +514,26 @@ export default function PublicStudioDetailPage() {
                 </div>
               )}
 
-              {/* Upcoming Dhaka Date Pills */}
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {upcomingDates.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDate(d);
-                      setSelectedHours([]);
-                      setConflictSuggestion(null);
-                    }}
-                    className={cn(
-                      'shrink-0 rounded-xl border px-3.5 py-2 text-xs font-medium tabular-nums cursor-pointer transition-colors',
-                      selectedDate === d
-                        ? 'border-[#FF6B2C] bg-[#FF6B2C]/15 text-[#FAFAFA]'
-                        : 'border-[#292929] bg-[#0D0D0D] text-[#A3A3A3] hover:border-[#404040]'
-                    )}
-                  >
-                    {d}
-                  </button>
-                ))}
+              <div className="max-w-sm">
+                <label
+                  htmlFor="booking-date"
+                  className="mb-2 block text-xs font-medium text-[#A3A3A3]"
+                >
+                  Booking date
+                </label>
+                <input
+                  id="booking-date"
+                  type="date"
+                  value={selectedDate}
+                  min={bookingDateBounds.min}
+                  max={bookingDateBounds.max}
+                  onChange={(event) => {
+                    setSelectedDate(event.target.value);
+                    setSelectedHours([]);
+                    setConflictSuggestion(null);
+                  }}
+                  className="h-11 w-full rounded-xl border border-[#292929] bg-[#0D0D0D] px-3 text-sm text-[#FAFAFA] outline-none [color-scheme:dark] focus:border-[#FF6B2C]"
+                />
               </div>
 
               {/* Hourly Slot Selector */}
@@ -727,9 +704,7 @@ export default function PublicStudioDetailPage() {
                   onClick={handleProceedToStripe}
                   className="w-full h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
-                  {createCheckoutMutation.isPending && (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  )}
+                  {createCheckoutMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>Pay with Stripe Sandbox</span>
                 </button>
 
@@ -797,18 +772,16 @@ export default function PublicStudioDetailPage() {
                 <button
                   type="button"
                   disabled={selectedHours.length === 0 || createHoldMutation.isPending}
-                  onClick={handleReserveHold}
+                  onClick={handleBookNow}
                   className="w-full h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
                 >
                   {createHoldMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>
-                    {user ? 'Hold Slots for 10 Minutes' : 'Log in to Book Slots'}
-                  </span>
+                  <span>{user ? 'Book Now' : 'Log in to Book'}</span>
                 </button>
 
                 <div className="flex items-center gap-2 text-[11px] text-[#A3A3A3]">
                   <ShieldCheck className="h-4 w-4 text-[#FF6B2C] shrink-0" />
-                  <span>Authoritative server BDT calculation &amp; atomic slot lock.</span>
+                  <span>USD total verified by the server before secure Stripe checkout.</span>
                 </div>
               </>
             )}
@@ -817,7 +790,7 @@ export default function PublicStudioDetailPage() {
       </main>
 
       {/* Mobile Sticky Bottom Booking Bar */}
-      {!activeHold && (
+      {
         <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-[#292929] bg-[#171717]/95 backdrop-blur-md px-5 py-3 flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-bold text-[#FAFAFA] tabular-nums">
@@ -832,13 +805,13 @@ export default function PublicStudioDetailPage() {
           <button
             type="button"
             disabled={selectedHours.length === 0 || createHoldMutation.isPending}
-            onClick={handleReserveHold}
+            onClick={handleBookNow}
             className="h-10 px-5 rounded-xl bg-[#FF6B2C] text-[#0D0D0D] text-xs font-semibold disabled:opacity-45 cursor-pointer"
           >
-            {user ? 'Hold & Pay' : 'Log in to Book'}
+            {user ? 'Book Now' : 'Log in to Book'}
           </button>
         </div>
-      )}
+      }
     </div>
   );
 }

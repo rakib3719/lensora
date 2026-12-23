@@ -611,7 +611,7 @@ export async function seedDemoOwnerAndStudios(): Promise<void> {
           openDays,
           startTime: defRoom.startTime,
           endTime: defRoom.endTime,
-          horizonDays: 14
+          horizonDays: 184
         });
         if (slots.length > 0) {
           await prisma.slot.createMany({
@@ -703,14 +703,14 @@ export async function seedDemoOwnerAndStudios(): Promise<void> {
               openDays,
               startTime: r.startTime,
               endTime: r.endTime,
-              horizonDays: 14
+              horizonDays: 184
             });
             return {
               name: r.name,
               description: r.description,
               capacity: r.capacity,
               hourlyRate: r.hourlyRate,
-              currency: 'BDT',
+              currency: 'USD',
               isActive: true,
               availabilityRules: {
                 createMany: {

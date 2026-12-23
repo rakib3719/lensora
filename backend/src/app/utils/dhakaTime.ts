@@ -94,7 +94,7 @@ export const generateHourlySlotsFromSchedule = (input: RoomScheduleInput): Gener
     dateBlockMap.set(entry.date, set);
   }
 
-  const horizonDays = Math.min(Math.max(input.horizonDays ?? 14, 1), 60);
+  const horizonDays = Math.min(Math.max(input.horizonDays ?? 184, 1), 184);
   const referenceNow = input.now ?? new Date();
   const startDateStr = getDhakaTodayDateStr(referenceNow);
   const slots: GeneratedSlotDraft[] = [];

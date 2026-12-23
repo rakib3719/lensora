@@ -253,6 +253,16 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
   let createdBooking;
   try {
     createdBooking = await prisma.$transaction(async (tx) => {
+      // Slots are materialized only for an actual booking attempt, never when a room is created.
+      await tx.slot.createMany({
+        data: slotStarts.map((startTime) => ({
+          roomId: room.id,
+          startTime,
+          endTime: new Date(startTime.getTime() + 60 * 60 * 1000),
+          status: 'AVAILABLE'
+        })),
+        skipDuplicates: true
+      });
       const targetSlots = await tx.slot.findMany({
         where: {
           roomId: room.id,
