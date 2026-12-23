@@ -5,11 +5,9 @@ import {
   BadgeCheck,
   Building2,
   CalendarCheck2,
-  CalendarDays,
   Camera,
   Clock3,
   DoorOpen,
-  Loader2,
   Mail,
   Plus,
   ShieldAlert,
@@ -18,6 +16,8 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { toast } from 'sonner';
 
@@ -101,9 +101,14 @@ export default function DashboardPage() {
 
   if (userLoading) {
     return (
-      <div className="min-h-[55vh] flex flex-col items-center justify-center gap-3 text-[#A1A1AA]">
-        <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
-        <p className="text-sm">Loading your studio workspace...</p>
+      <div className="min-h-[55vh] flex items-center justify-center">
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Loading your studio workspace..."
+          description="Setting up your Lensora dashboard"
+        />
       </div>
     );
   }
@@ -195,7 +200,7 @@ export default function DashboardPage() {
             disabled={resendVerification.isPending}
             className="shrink-0 inline-flex items-center justify-center gap-2 h-9 px-4 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/35 text-xs font-semibold text-amber-100 transition-colors cursor-pointer disabled:opacity-60"
           >
-            {resendVerification.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {resendVerification.isPending && <LensoraLoader size="xs" tone="current" />}
             <span>Resend Verification Link</span>
           </button>
         </div>
@@ -403,15 +408,15 @@ export default function DashboardPage() {
                   accent="orange"
                 />
                 <StatCard
-                  label="Available Slots"
+                  label="Pending Review"
                   value={
                     ownerStudiosLoading
                       ? '—'
-                      : (ownerStudiosRes?.data.stats.availableSlots ?? 0)
+                      : (ownerStudiosRes?.data.stats.pendingStudios ?? 0)
                   }
-                  sublabel="Upcoming bookable hours (Dhaka)"
-                  icon={CalendarDays}
-                  accent="emerald"
+                  sublabel="Studios awaiting admin approval"
+                  icon={ShieldAlert}
+                  accent="amber"
                 />
                 <StatCard
                   label="Upcoming Bookings"
@@ -420,9 +425,9 @@ export default function DashboardPage() {
                       ? '—'
                       : (ownerStudiosRes?.data.stats.upcomingBookings ?? 0)
                   }
-                  sublabel={`${ownerStudiosRes?.data.stats.pendingStudios ?? 0} studio pending review`}
+                  sublabel="Scheduled ahead in Dhaka"
                   icon={CalendarCheck2}
-                  accent="amber"
+                  accent="emerald"
                 />
               </>
             ) : (
@@ -586,7 +591,7 @@ export default function DashboardPage() {
             <strong className="text-[#F9F8F6]">Asia/Dhaka (BST)</strong> display with UTC storage.
           </span>
         </div>
-        <span className="text-[#71717A]">Currency: BDT (৳)</span>
+        <span className="text-[#71717A]">Currency: USD ($)</span>
       </div>
     </div>
   );

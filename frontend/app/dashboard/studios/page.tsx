@@ -7,7 +7,6 @@ import {
   DoorOpen,
   Edit3,
   Eye,
-  Loader2,
   MapPin,
   Plus,
   Power,
@@ -17,6 +16,8 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -153,7 +154,13 @@ export default function OwnerStudiosPage() {
   if (meLoading) {
     return (
       <div className="min-h-[55vh] flex items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Loading your studio workspace..."
+          description="Fetching your studios and rooms"
+        />
       </div>
     );
   }
@@ -233,7 +240,11 @@ export default function OwnerStudiosPage() {
             onClick={() => void refetch()}
             className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl border border-[#292929] bg-[#171717] hover:border-[#404040] text-xs font-semibold text-[#FAFAFA] cursor-pointer"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5 text-[#FF6B2C]', isFetching && 'animate-spin')} />
+            {isFetching ? (
+              <LensoraLoader size="xs" tone="brand" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 text-[#FF6B2C]" />
+            )}
             <span>Refresh</span>
           </button>
           <Link
@@ -272,11 +283,11 @@ export default function OwnerStudiosPage() {
               accent: 'text-emerald-400 bg-emerald-500/12 border-emerald-500/25',
             },
             {
-              label: 'Available Slots',
-              value: stats.availableSlots ?? 0,
+              label: 'Blocked Rooms',
+              value: stats.blockedRooms ?? 0,
               sub: `${stats.upcomingBookings ?? 0} upcoming booking${stats.upcomingBookings === 1 ? '' : 's'}`,
-              icon: CalendarDays,
-              accent: 'text-[#FF6B2C] bg-[#FF6B2C]/14 border-[#FF6B2C]/30',
+              icon: ShieldAlert,
+              accent: 'text-rose-400 bg-rose-500/12 border-rose-500/25',
             },
           ].map((card) => {
             const Icon = card.icon;
@@ -353,9 +364,14 @@ export default function OwnerStudiosPage() {
 
         {/* Studios & Rooms Table */}
         {isLoading ? (
-          <div className="py-16 flex flex-col items-center justify-center gap-3 text-[#9E9AA0]">
-            <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
-            <p className="text-xs">Loading your studios...</p>
+          <div className="py-16 flex items-center justify-center">
+            <LensoraLoader
+              layout="stacked"
+              size="lg"
+              tone="brand"
+              label="Loading your studios..."
+              description="Gathering rooms, slots and review status"
+            />
           </div>
         ) : studios.length === 0 ? (
           <div className="py-16 px-6 text-center space-y-4">
@@ -743,7 +759,7 @@ export default function OwnerStudiosPage() {
               className="inline-flex items-center gap-1.5 h-9 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               {(deleteStudioMutation.isPending || deleteRoomMutation.isPending) && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <LensoraLoader size="xs" tone="current" />
               )}
               <span>Confirm Delete</span>
             </button>

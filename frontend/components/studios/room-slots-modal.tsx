@@ -6,11 +6,12 @@ import {
   CalendarDays,
   CalendarX2,
   Clock3,
-  Loader2,
   Lock,
   ShieldAlert,
   Timer,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -167,9 +168,14 @@ export function RoomSlotsModal({
           )}
 
           {isLoading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#A3A3A3]">
-              <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-              <p className="text-xs">Loading calendar dates...</p>
+            <div className="py-12 flex items-center justify-center">
+              <LensoraLoader
+                layout="stacked"
+                size="lg"
+                tone="brand"
+                label="Loading calendar dates..."
+                description="Checking upcoming room availability"
+              />
             </div>
           ) : groupedByDate.length === 0 ? (
             <div className="py-12 text-center space-y-2">
@@ -243,7 +249,7 @@ export function RoomSlotsModal({
                       )}
                     >
                       {toggleDateBlockMutation.isPending ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <LensoraLoader size="xs" tone="current" />
                       ) : dayStats.isDateBlocked ? (
                         <CalendarCheck2 className="h-3.5 w-3.5" />
                       ) : (

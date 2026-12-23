@@ -1,6 +1,8 @@
 'use client';
 
-import { Ban, DoorOpen, Loader2 } from 'lucide-react';
+import { Ban, DoorOpen } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -56,7 +58,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
   const [description, setDescription] = useState(room?.description ?? '');
   const [capacity, setCapacity] = useState(String(room?.capacity ?? 6));
   const [hourlyRateBdt, setHourlyRateBdt] = useState(
-    room ? String(Math.round(room.hourlyRate / 100)) : '2000'
+    room ? String(Math.round(room.hourlyRate / 100)) : '25'
   );
   const [isActive, setIsActive] = useState(room ? room.isActive : true);
   const [updateSchedule, setUpdateSchedule] = useState(!isEdit);
@@ -79,7 +81,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
       return;
     }
     if (!Number.isFinite(rateNum) || rateNum < 1) {
-      toast.error('Hourly rate must be at least 1 BDT.');
+      toast.error('Hourly rate must be at least $1 USD.');
       return;
     }
 
@@ -108,7 +110,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
             description: description.trim() || undefined,
             capacity: Math.round(capNum),
             hourlyRate: hourlyRateMinor,
-            currency: 'BDT',
+            currency: 'USD',
             isActive,
             schedule,
           },
@@ -134,7 +136,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
                 {isEdit ? `Edit Room — ${room?.name}` : 'Add Studio Room'}
               </DialogTitle>
               <DialogDescription className="text-xs text-[#9E9AA0] mt-0.5">
-                Configure room capacity, hourly BDT rate, status, and weekly slot availability.
+                Configure room capacity, hourly USD rate, status, and weekly slot availability.
               </DialogDescription>
             </div>
           </div>
@@ -176,7 +178,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
                   htmlFor="modal-room-rate"
                   className="block text-xs font-medium text-[#D4D1CB]"
                 >
-                  Hourly Rate (BDT ৳)
+                  Hourly Rate (USD $)
                 </label>
                 <input
                   id="modal-room-rate"
@@ -280,7 +282,7 @@ export function RoomFormModal({ studioId, room, open, onOpenChange }: RoomFormMo
               disabled={isSubmitting}
               className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isSubmitting && <LensoraLoader size="xs" tone="current" />}
               <span>{isEdit ? 'Save Room Changes' : 'Create Room & Slots'}</span>
             </button>
           </div>

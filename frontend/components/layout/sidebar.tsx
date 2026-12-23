@@ -7,7 +7,6 @@ import {
   Camera,
   Compass,
   LayoutDashboard,
-  Loader2,
   LogOut,
   PlusSquare,
   Shield,
@@ -17,6 +16,8 @@ import {
   CreditCard,
   X,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -132,7 +133,7 @@ export function Sidebar() {
         )}
       >
         <div className="h-16 flex items-center justify-between px-6 border-b border-[#292929]">
-          <LensoraLogo href="/dashboard" size="sm" />
+          <LensoraLogo href="/" size="sm" />
           <button
             type="button"
             onClick={() => setMobileSidebarOpen(false)}
@@ -204,7 +205,7 @@ export function Sidebar() {
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-rose-300 hover:text-rose-200 bg-rose-500/[0.07] hover:bg-rose-500/15 border border-rose-500/20 transition-colors disabled:opacity-60 cursor-pointer"
           >
             {logoutMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <LensoraLoader size="sm" tone="current" />
             ) : (
               <LogOut className="w-4 h-4" />
             )}

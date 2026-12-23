@@ -6,11 +6,12 @@ import {
   Clock3,
   CreditCard,
   Download,
-  Loader2,
   MapPin,
   Search,
   XCircle,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useState } from 'react';
@@ -135,9 +136,14 @@ function BookingsContent() {
 
   if (meLoading) {
     return (
-      <div className="min-h-[55vh] flex flex-col items-center justify-center gap-3 text-[#A3A3A3]">
-        <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-        <p className="text-sm">Loading bookings workspace...</p>
+      <div className="min-h-[55vh] flex items-center justify-center">
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Loading bookings workspace..."
+          description="Fetching your sessions and payment status"
+        />
       </div>
     );
   }
@@ -418,7 +424,7 @@ export default function DashboardBookingsPage() {
     <Suspense
       fallback={
         <div className="min-h-[55vh] flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
+          <LensoraLoader layout="stacked" size="lg" tone="brand" label="Loading bookings..." />
         </div>
       }
     >

@@ -6,7 +6,6 @@ import {
   Building2,
   Camera,
   Check,
-  Loader2,
   LogOut,
   Mail,
   MapPin,
@@ -17,6 +16,8 @@ import {
   Upload,
   User,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -187,9 +188,14 @@ function ProfilePageContent() {
 
   if (isLoading || !user) {
     return (
-      <div className="min-h-[55vh] flex flex-col items-center justify-center gap-3 text-[#A1A1AA]">
-        <Loader2 className="h-6 w-6 animate-spin text-[#F26716]" />
-        <p className="text-sm">Loading your profile...</p>
+      <div className="min-h-[55vh] flex items-center justify-center">
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Loading your profile..."
+          description="Preparing account and security settings"
+        />
       </div>
     );
   }
@@ -281,7 +287,7 @@ function ProfilePageContent() {
                   className="absolute bottom-0 right-0 h-9 w-9 rounded-full bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] inline-flex items-center justify-center shadow-lg transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {uploadAvatarMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <LensoraLoader size="sm" tone="current" />
                   ) : (
                     <Camera className="h-4 w-4" />
                   )}
@@ -309,7 +315,7 @@ function ProfilePageContent() {
                   className="w-full h-10 inline-flex items-center justify-center gap-2 rounded-xl bg-[#F26716] hover:bg-[#FF7828] text-[#09090B] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {uploadAvatarMutation.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <LensoraLoader size="sm" tone="current" />
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
@@ -324,7 +330,7 @@ function ProfilePageContent() {
                     className="w-full h-9 inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-xs font-medium text-rose-200 transition-colors cursor-pointer disabled:opacity-60"
                   >
                     {deleteAvatarMutation.isPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <LensoraLoader size="xs" tone="current" />
                     ) : (
                       <Trash2 className="h-3.5 w-3.5" />
                     )}
@@ -494,7 +500,7 @@ function ProfilePageContent() {
                 >
                   {updateProfileMutation.isPending ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <LensoraLoader size="sm" tone="current" />
                       <span>Saving...</span>
                     </>
                   ) : (
@@ -560,7 +566,7 @@ function ProfilePageContent() {
                 className="inline-flex items-center gap-2 h-9 px-4 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-xs font-semibold text-amber-200 transition-colors cursor-pointer disabled:opacity-60 self-start sm:self-center"
               >
                 {resendVerificationMutation.isPending && (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <LensoraLoader size="xs" tone="current" />
                 )}
                 <span>Resend Verification Link</span>
               </button>
@@ -588,7 +594,7 @@ function ProfilePageContent() {
               disabled={logoutAllMutation.isPending}
               className="inline-flex items-center gap-2 h-9 px-4 rounded-xl border border-rose-500/35 bg-rose-500/12 hover:bg-rose-500/22 text-xs font-semibold text-rose-200 transition-colors cursor-pointer disabled:opacity-60 self-start sm:self-center"
             >
-              {logoutAllMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {logoutAllMutation.isPending && <LensoraLoader size="xs" tone="current" />}
               <span>Sign Out All Devices</span>
             </button>
           </div>
@@ -602,9 +608,14 @@ export default function ProfilePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[55vh] flex flex-col items-center justify-center gap-3 text-[#A3A3A3]">
-          <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-          <p className="text-sm">Loading your profile...</p>
+        <div className="min-h-[55vh] flex items-center justify-center">
+          <LensoraLoader
+            layout="stacked"
+            size="lg"
+            tone="brand"
+            label="Loading your profile..."
+            description="Preparing account and security settings"
+          />
         </div>
       }
     >

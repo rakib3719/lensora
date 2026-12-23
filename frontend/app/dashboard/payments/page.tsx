@@ -1,6 +1,6 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { apiClient } from '@/services/api-client';
 import type { ApiResponse } from '@/types/auth';
 import { useCurrentUser } from '@/hooks/use-auth';
@@ -35,7 +35,7 @@ export default function PaymentsPage() {
   if (q.isLoading)
     return (
       <div className="py-24 flex justify-center">
-        <Loader2 className="animate-spin text-[#FF6B2C]" />
+        <LensoraLoader layout="stacked" size="lg" tone="brand" label="Loading payments..." />
       </div>
     );
   const d = q.data;

@@ -1,7 +1,9 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useMemo, useState } from 'react';
@@ -218,7 +220,7 @@ function ForgotPasswordContent() {
             >
               {resetPasswordMutation.isPending ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <LensoraLoader size="sm" tone="current" />
                   <span>Updating password...</span>
                 </>
               ) : (
@@ -313,7 +315,7 @@ function ForgotPasswordContent() {
             >
               {forgotPasswordMutation.isPending ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <LensoraLoader size="sm" tone="current" />
                   <span>Sending reset link...</span>
                 </>
               ) : (
@@ -345,7 +347,7 @@ export default function ForgotPasswordPage() {
     <Suspense
       fallback={
         <div className="w-full rounded-2xl border border-[#292929] bg-[#171717] p-8 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[#FF6B2C]" />
+          <LensoraLoader size="md" tone="brand" />
         </div>
       }
     >

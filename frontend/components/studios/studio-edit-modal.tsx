@@ -4,7 +4,6 @@ import {
   Building2,
   Check,
   ImagePlus,
-  Loader2,
   MapPin,
   Package,
   Plus,
@@ -12,6 +11,8 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -77,7 +78,7 @@ export function StudioEditModal({ studio, open, onOpenChange }: StudioEditModalP
 
   // Equipment add form state
   const [eqName, setEqName] = useState('');
-  const [eqPriceBdt, setEqPriceBdt] = useState('500');
+  const [eqPriceBdt, setEqPriceBdt] = useState('5');
   const [eqType, setEqType] = useState<EquipmentPricingType>('PER_SESSION');
   const [eqQty, setEqQty] = useState('1');
 
@@ -176,7 +177,7 @@ export function StudioEditModal({ studio, open, onOpenChange }: StudioEditModalP
         },
       });
       setEqName('');
-      setEqPriceBdt('500');
+      setEqPriceBdt('5');
       setEqQty('1');
       toast.success('Equipment added to studio.');
     } catch {
@@ -565,7 +566,7 @@ export function StudioEditModal({ studio, open, onOpenChange }: StudioEditModalP
                   min={0}
                   value={eqPriceBdt}
                   onChange={(e) => setEqPriceBdt(e.target.value)}
-                  placeholder="BDT"
+                  placeholder="USD"
                   className="sm:col-span-2 h-9 rounded-lg bg-[#171717] border border-[#292929] px-2.5 text-xs text-[#FAFAFA]"
                 />
                 <select
@@ -612,7 +613,7 @@ export function StudioEditModal({ studio, open, onOpenChange }: StudioEditModalP
               disabled={isBusy}
               className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {isBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isBusy && <LensoraLoader size="xs" tone="current" />}
               <span>Save Studio Changes</span>
             </button>
           </div>

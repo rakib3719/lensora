@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2 } from 'lucide-react';
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import { usePathname, useRouter } from 'next/navigation';
 import React, { useEffect } from 'react';
 
@@ -26,18 +26,28 @@ export function DashboardAuthGuard({ children }: { children: React.ReactNode }) 
 
   if (isLoading || (!user && isFetching)) {
     return (
-      <div className="min-h-screen w-full bg-[#0D0D0D] text-[#FAFAFA] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-        <p className="text-xs text-[#A3A3A3]">Verifying your Lensora session...</p>
+      <div className="min-h-screen w-full bg-[#0D0D0D] text-[#FAFAFA] flex items-center justify-center">
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Verifying your Lensora session..."
+          description="Just a moment while we secure your workspace"
+        />
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen w-full bg-[#0D0D0D] text-[#FAFAFA] flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-6 w-6 animate-spin text-[#FF6B2C]" />
-        <p className="text-xs text-[#A3A3A3]">Redirecting to sign in...</p>
+      <div className="min-h-screen w-full bg-[#0D0D0D] text-[#FAFAFA] flex items-center justify-center">
+        <LensoraLoader
+          layout="stacked"
+          size="lg"
+          tone="brand"
+          label="Redirecting to sign in..."
+          description="You will be taken to the secure login page"
+        />
       </div>
     );
   }

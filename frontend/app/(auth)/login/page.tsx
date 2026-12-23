@@ -1,7 +1,9 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, ArrowUpRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+
+import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useMemo, useState } from 'react';
@@ -79,7 +81,7 @@ function LoginFormContent() {
         session.user.role === 'ADMIN'
           ? '/dashboard/users'
           : session.user.role === 'STUDIO_OWNER' &&
-              session.user.ownerProfile?.verificationStatus === 'APPROVED'
+            session.user.ownerProfile?.verificationStatus === 'APPROVED'
             ? '/dashboard/studios'
             : '/dashboard';
 
@@ -211,7 +213,7 @@ function LoginFormContent() {
           >
             {loginMutation.isPending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <LensoraLoader size="sm" tone="current" />
                 <span>Signing in...</span>
               </>
             ) : (
@@ -241,9 +243,7 @@ function LoginFormContent() {
 
         {demoConfig?.enabled && demoConfig.accounts.length > 0 && (
           <div className="pt-3 border-t border-white/10 space-y-2.5">
-            <p className="text-[11px] uppercase tracking-[0.16em] text-[#A1A1AA] text-center">
-              Sandbox Demo Credentials
-            </p>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {demoConfig.accounts.map((account) => (
                 <button
@@ -287,7 +287,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="w-full rounded-3xl border border-white/10 bg-[#111114]/90 p-8 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-[#F26716]" />
+          <LensoraLoader size="md" tone="brand" />
         </div>
       }
     >

@@ -57,12 +57,12 @@ export const DHAKA_AREAS = [
   'Niketan',
 ] as const;
 
-export const formatBdtFromMinor = (minorUnits: number, currency = 'BDT'): string => {
+export const formatBdtFromMinor = (minorUnits: number, currency = 'USD'): string => {
   const major = minorUnits / 100;
   const formatted = new Intl.NumberFormat('en-BD', {
     maximumFractionDigits: major % 1 === 0 ? 0 : 2,
   }).format(major);
-  return currency === 'BDT' ? `৳${formatted}` : `${currency} ${formatted}`;
+  return currency === 'USD' ? `$${formatted}` : currency === 'BDT' ? `৳${formatted}` : `${currency} ${formatted}`;
 };
 
 export const summarizeWeeklySchedule = (rules: AvailabilityRuleItem[]): string => {
