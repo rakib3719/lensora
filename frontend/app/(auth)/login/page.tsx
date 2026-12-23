@@ -33,6 +33,9 @@ const getSafeRedirect = (value: string | null): string => {
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   account_blocked: 'Your account has been blocked. Please contact Lensora support.',
   google_auth_cancelled: 'Google sign-in was cancelled. You can try again or sign in with email.',
+  google_email_unverified: 'Your Google account email must be verified before signing in.',
+  google_not_configured: 'Google login is not configured on the server yet.',
+  google_auth_failed: 'Google authentication could not be completed. Please try again.',
 };
 
 function LoginFormContent() {
@@ -69,7 +72,17 @@ function LoginFormContent() {
       });
 
       toast.success(`Welcome back, ${session.user.fullName.split(' ')[0]}!`);
-      router.replace(redirectPath);
+
+      const defaultRoleTarget =
+        session.user.role === 'ADMIN'
+          ? '/dashboard/users'
+          : session.user.role === 'STUDIO_OWNER' &&
+              session.user.ownerProfile?.verificationStatus === 'APPROVED'
+            ? '/dashboard/studios'
+            : '/dashboard';
+
+      const target = searchParams.get('redirect') ? redirectPath : defaultRoleTarget;
+      router.replace(target);
     } catch {
       // Error toast is already surfaced by the Axios response interceptor
     }
