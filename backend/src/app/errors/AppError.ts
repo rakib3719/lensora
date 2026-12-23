@@ -3,10 +3,13 @@ class AppError extends Error {
 
   public readonly isOperational: boolean;
 
-  constructor(statusCode: number, message: string, stack = '') {
+  public readonly details?: Record<string, unknown>;
+
+  constructor(statusCode: number, message: string, stack = '', details?: Record<string, unknown>) {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = true;
+    this.details = details;
 
     if (stack) {
       this.stack = stack;

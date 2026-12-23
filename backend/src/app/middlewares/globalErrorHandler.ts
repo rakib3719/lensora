@@ -43,6 +43,7 @@ const isMalformedJsonError = (error: unknown): boolean => {
 const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   let statusCode = 500;
   let message = 'Something went wrong.';
+  let details: Record<string, unknown> | undefined;
   let errorSources: ErrorSource[] = [
     {
       path: '',
@@ -69,6 +70,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   } else if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;
+    details = err.details;
     errorSources = [
       {
         path: '',
@@ -113,6 +115,7 @@ const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     success: false,
     message,
     errorSources,
+    ...(details ? { details } : {}),
     stack:
       config.app.nodeEnv === 'development' && err instanceof Error && err.stack
         ? redactSecrets(err.stack)

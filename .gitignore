@@ -2,7 +2,6 @@
 # Environment & Secrets (NEVER commit these)
 # =============================================================================
 .env
-.agents
 .env.*
 .env*.local
 .envrc

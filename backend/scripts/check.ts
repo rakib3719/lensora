@@ -445,6 +445,34 @@ const checkOptionalIntegrations = (cfg: AppConfig | null): CheckEntry[] => {
     };
   };
 
+  const googleEntries = [
+    evaluateGroup('Google OAuth', {
+      GOOGLE_CLIENT_ID: cfg.google.clientId,
+      GOOGLE_CLIENT_SECRET: cfg.google.clientSecret
+    })
+  ];
+
+  if (cfg.google.clientId && cfg.google.clientSecret) {
+    try {
+      const parsedCb = new URL(cfg.google.callbackUrl);
+      if (parsedCb.pathname !== '/api/v1/auth/google/callback') {
+        googleEntries.push({
+          status: 'FAIL',
+          label: 'Google OAuth callback URL path',
+          detail: `Configured callback path "${parsedCb.pathname}" does not match "/api/v1/auth/google/callback".`,
+          remediation:
+            'Set GOOGLE_CALLBACK_URL to http://localhost:5000/api/v1/auth/google/callback (or leave empty to derive from APP_BASE_URL).'
+        });
+      }
+    } catch {
+      googleEntries.push({
+        status: 'FAIL',
+        label: 'Google OAuth callback URL',
+        detail: 'GOOGLE_CALLBACK_URL is not a valid URL.'
+      });
+    }
+  }
+
   return [
     evaluateGroup('JWT', {
       JWT_ACCESS_SECRET: cfg.jwt.accessSecret,
@@ -454,15 +482,21 @@ const checkOptionalIntegrations = (cfg: AppConfig | null): CheckEntry[] => {
       STRIPE_SECRET_KEY: cfg.stripe.secretKey,
       STRIPE_WEBHOOK_SECRET: cfg.stripe.webhookSecret
     }),
-    evaluateGroup('Google OAuth', {
-      GOOGLE_CLIENT_ID: cfg.google.clientId,
-      GOOGLE_CLIENT_SECRET: cfg.google.clientSecret
-    }),
+    ...googleEntries,
     evaluateGroup('Email', {
       SMTP_HOST: cfg.email.smtpHost,
       SMTP_USER: cfg.email.smtpUser,
       SMTP_PASS: cfg.email.smtpPass,
       EMAIL_FROM: cfg.email.from
+    }),
+    evaluateGroup('Cloudflare R2', {
+      R2_ACCOUNT_ID: cfg.r2.accountId,
+      R2_ACCESS_KEY_ID: cfg.r2.accessKeyId,
+      R2_SECRET_ACCESS_KEY: cfg.r2.secretAccessKey,
+      R2_ENDPOINT: cfg.r2.endpoint,
+      R2_PUBLIC_BUCKET_NAME: cfg.r2.publicBucketName,
+      R2_PRIVATE_BUCKET_NAME: cfg.r2.privateBucketName,
+      R2_PUBLIC_URL: cfg.r2.publicUrl
     }),
     evaluateGroup('Cloudinary', {
       CLOUDINARY_CLOUD_NAME: cfg.cloudinary.cloudName,

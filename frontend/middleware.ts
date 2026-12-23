@@ -1,24 +1,37 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-export function middleware(request: NextRequest) {
-  const token = request.cookies.get('auth_token')?.value;
+const SESSION_FLAG_COOKIE = 'lensora_logged_in';
 
-  // Protect dashboard routes
-  if (request.nextUrl.pathname.startsWith('/dashboard')) {
-    if (!token) {
-      return NextResponse.redirect(new URL('/login', request.url));
+export function middleware(request: NextRequest) {
+  const hasSessionFlag = Boolean(request.cookies.get(SESSION_FLAG_COOKIE)?.value);
+  const { pathname, search } = request.nextUrl;
+
+  // Protect private dashboard routes and preserve the intended destination
+  if (pathname.startsWith('/dashboard')) {
+    if (!hasSessionFlag) {
+      const loginUrl = new URL('/login', request.url);
+      const intendedPath = `${pathname}${search}`;
+      loginUrl.searchParams.set('redirect', intendedPath);
+      return NextResponse.redirect(loginUrl);
     }
   }
 
-  // Prevent authenticated users from accessing auth pages
+  // Redirect already-signed-in visitors away from auth entry pages
   if (
-    request.nextUrl.pathname.startsWith('/login') ||
-    request.nextUrl.pathname.startsWith('/register') ||
-    request.nextUrl.pathname.startsWith('/forgot-password')
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/register') ||
+    pathname.startsWith('/forgot-password')
   ) {
-    if (token) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+    if (hasSessionFlag) {
+      const requestedRedirect = request.nextUrl.searchParams.get('redirect');
+      const safeTarget =
+        requestedRedirect &&
+        requestedRedirect.startsWith('/') &&
+        !requestedRedirect.startsWith('//')
+          ? requestedRedirect
+          : '/dashboard';
+      return NextResponse.redirect(new URL(safeTarget, request.url));
     }
   }
 
