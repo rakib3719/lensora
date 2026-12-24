@@ -70,7 +70,49 @@ export function useCancelBooking() {
       void queryClient.invalidateQueries({ queryKey: bookingQueryKeys.all });
       void queryClient.invalidateQueries({ queryKey: studioQueryKeys.publicAll });
       void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+      void queryClient.invalidateQueries({ queryKey: ['payments'] });
     },
+  });
+}
+
+function invalidateBookingWorkspaces(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: bookingQueryKeys.all });
+  void queryClient.invalidateQueries({ queryKey: studioQueryKeys.publicAll });
+  void queryClient.invalidateQueries({ queryKey: studioQueryKeys.ownerAll });
+  void queryClient.invalidateQueries({ queryKey: ['payments'] });
+}
+
+export function useUpdateOwnerBookingStatus() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, action }: { bookingId: string; action: 'APPROVE' | 'COMPLETE' }) =>
+      bookingsService.updateOwnerBookingStatus(bookingId, action),
+    onSuccess: () => invalidateBookingWorkspaces(queryClient),
+  });
+}
+
+export function useRequestCancellationRefund() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, reason }: { bookingId: string; reason: string }) =>
+      bookingsService.requestCancellationRefund(bookingId, reason),
+    onSuccess: () => invalidateBookingWorkspaces(queryClient),
+  });
+}
+
+export function useReviewCancellationRefund() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bookingId,
+      action,
+      note,
+    }: {
+      bookingId: string;
+      action: 'APPROVE' | 'REJECT';
+      note?: string;
+    }) => bookingsService.reviewCancellationRefund(bookingId, action, note),
+    onSuccess: () => invalidateBookingWorkspaces(queryClient),
   });
 }
 

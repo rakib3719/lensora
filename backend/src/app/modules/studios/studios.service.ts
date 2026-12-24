@@ -230,7 +230,7 @@ export const listOwnerStudios = async (ownerId: string, query: ListOwnerStudiosQ
     }),
     prisma.booking.count({
       where: {
-        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        status: { in: ['PENDING', 'PAID', 'APPROVED'] },
         startTime: { gte: now },
         room: { studio: baseOwnerWhere }
       }
@@ -565,7 +565,7 @@ export const deleteOwnerStudio = async (ownerId: string, studioId: string) => {
     prisma.booking.count({
       where: {
         room: { studioId },
-        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] }
+        status: { in: ['PENDING', 'PAID', 'APPROVED'] }
       }
     }),
     prisma.booking.count({

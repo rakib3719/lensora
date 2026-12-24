@@ -43,9 +43,7 @@ export const createBookingHoldSchema = z.object({
 
 export const listBookingsQuerySchema = z.object({
   query: z.object({
-    status: z
-      .enum(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'EXPIRED'])
-      .optional(),
+    status: z.enum(['PENDING', 'PAID', 'APPROVED', 'COMPLETED', 'CANCELLED', 'EXPIRED']).optional(),
     searchTerm: z.string().trim().max(100).optional(),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(10)
@@ -69,6 +67,31 @@ export const cancelBookingSchema = z.object({
     .strict()
 });
 
+export const ownerBookingStatusSchema = z.object({
+  params: z.object({
+    bookingId: z.string().uuid('Invalid booking ID.')
+  }),
+  body: z
+    .object({
+      action: z.enum(['APPROVE', 'COMPLETE'])
+    })
+    .strict()
+});
+
+export const reviewCancellationSchema = z.object({
+  params: z.object({
+    bookingId: z.string().uuid('Invalid booking ID.')
+  }),
+  body: z
+    .object({
+      action: z.enum(['APPROVE', 'REJECT']),
+      note: z.string().trim().min(3).max(300).optional()
+    })
+    .strict()
+});
+
 export type CreateBookingHoldInput = z.infer<typeof createBookingHoldSchema>['body'];
 export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>['query'];
 export type CancelBookingInput = z.infer<typeof cancelBookingSchema>['body'];
+export type OwnerBookingStatusInput = z.infer<typeof ownerBookingStatusSchema>['body'];
+export type ReviewCancellationInput = z.infer<typeof reviewCancellationSchema>['body'];

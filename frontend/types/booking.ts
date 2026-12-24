@@ -2,13 +2,22 @@ import type { EquipmentPricingType } from './studio';
 
 export type BookingStatus =
   | 'PENDING'
-  | 'CONFIRMED'
-  | 'CHECKED_IN'
+  | 'PAID'
+  | 'APPROVED'
   | 'COMPLETED'
   | 'CANCELLED'
   | 'EXPIRED';
 
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+export type PaymentStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'PAID'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'REFUNDED'
+  | 'PARTIALLY_REFUNDED';
+
+export type CancellationRequestStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface BookingSlotSnapshot {
   id: string;
@@ -66,6 +75,12 @@ export interface BookingRecord {
   confirmedAt: string | null;
   cancelledAt: string | null;
   cancellationReason: string | null;
+  cancellationRequestStatus: CancellationRequestStatus;
+  cancellationRequestedAt: string | null;
+  cancellationRequestedById: string | null;
+  cancellationReviewedAt: string | null;
+  cancellationReviewedById: string | null;
+  cancellationReviewNote: string | null;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;

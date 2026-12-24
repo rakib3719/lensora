@@ -184,7 +184,7 @@ export default function PublicStudioDetailPage() {
 
   const totalMinor = roomSubtotalMinor + equipmentBreakdown.totalMinor;
 
-  const handleBookNow = async () => {
+  const createPendingBooking = async (payNow: boolean) => {
     if (!activeRoom) return;
     if (selectedHours.length === 0) {
       toast.error('Select at least 1 available hourly slot.');
@@ -208,6 +208,11 @@ export default function PublicStudioDetailPage() {
         })),
       });
       setConflictSuggestion(null);
+      if (!payNow) {
+        toast.success('Added to your bookings. You can complete payment later while the room is open.');
+        router.push('/dashboard/bookings');
+        return;
+      }
       const checkout = await createCheckoutMutation.mutateAsync(booking.id);
       window.location.assign(checkout.checkoutUrl);
     } catch (err: unknown) {
@@ -779,15 +784,26 @@ export default function PublicStudioDetailPage() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={selectedHours.length === 0 || createHoldMutation.isPending}
-                  onClick={handleBookNow}
-                  className="w-full h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
-                >
-                  {createHoldMutation.isPending && <LensoraLoader size="sm" tone="current" />}
-                  <span>{user ? 'Book Now' : 'Log in to Book'}</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={selectedHours.length === 0 || createHoldMutation.isPending}
+                    onClick={() => void createPendingBooking(false)}
+                    className="h-11 rounded-xl border border-[#FF6B2C]/60 bg-[#0D0D0D] hover:bg-[#FF6B2C]/10 text-[#FAFAFA] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
+                  >
+                    {createHoldMutation.isPending && <LensoraLoader size="sm" tone="brand" />}
+                    <span>{user ? 'Add to Cart' : 'Log in to Add'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedHours.length === 0 || createHoldMutation.isPending}
+                    onClick={() => void createPendingBooking(true)}
+                    className="h-11 rounded-xl bg-[#FF6B2C] hover:bg-[#FF8049] text-[#0D0D0D] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
+                  >
+                    {createHoldMutation.isPending && <LensoraLoader size="sm" tone="current" />}
+                    <span>{user ? 'Book & Pay' : 'Log in to Book'}</span>
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-2 text-[11px] text-[#A3A3A3]">
                   <ShieldCheck className="h-4 w-4 text-[#FF6B2C] shrink-0" />
@@ -815,10 +831,10 @@ export default function PublicStudioDetailPage() {
           <button
             type="button"
             disabled={selectedHours.length === 0 || createHoldMutation.isPending}
-            onClick={handleBookNow}
+            onClick={() => void createPendingBooking(false)}
             className="h-10 px-5 rounded-xl bg-[#FF6B2C] text-[#0D0D0D] text-xs font-semibold disabled:opacity-45 cursor-pointer"
           >
-            {user ? 'Book Now' : 'Log in to Book'}
+            {user ? 'Add to Cart' : 'Log in to Add'}
           </button>
         </div>
       }

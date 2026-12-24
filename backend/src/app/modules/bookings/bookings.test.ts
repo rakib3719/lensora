@@ -850,14 +850,22 @@ describe('Bookings, Concurrency Hold Protection, Stripe Webhook & Receipt PDF AP
     expect(pdfRes.headers['content-type']).toContain('application/pdf');
     expect(Buffer.from(pdfRes.body).toString('utf8')).toContain('%PDF-1.4');
 
-    // Cancellation releases slots back to AVAILABLE
-    const cancelRes = await supertest(app)
+    // A creator cannot cancel after payment; only the owner can request an
+    // admin-reviewed refund. Inventory stays booked until that approval.
+    const creatorPaidCancel = await supertest(app)
       .post(`/api/v1/bookings/${bookingId}/cancel`)
       .set('Authorization', `Bearer ${winnerToken}`)
       .send({ reason: 'Shoot rescheduled by production team.' });
-    expect(cancelRes.status).toBe(200);
-    expect(cancelRes.body.data.status).toBe('CANCELLED');
-    expect(db.stores.slots[0].status).toBe('AVAILABLE');
-    expect(db.stores.slots[1].status).toBe('AVAILABLE');
+    expect(creatorPaidCancel.status).toBe(409);
+
+    const cancelRes = await supertest(app)
+      .post(`/api/v1/bookings/${bookingId}/cancellation-request`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ reason: 'Shoot rescheduled by production team.' });
+    expect(cancelRes.status).toBe(202);
+    expect(cancelRes.body.data.status).toBe('PAID');
+    expect(cancelRes.body.data.cancellationRequestStatus).toBe('PENDING');
+    expect(db.stores.slots[0].status).toBe('BOOKED');
+    expect(db.stores.slots[1].status).toBe('BOOKED');
   });
 });

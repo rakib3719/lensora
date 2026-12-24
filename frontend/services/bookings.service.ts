@@ -83,6 +83,37 @@ export const bookingsService = {
     return data.data;
   },
 
+  async updateOwnerBookingStatus(
+    bookingId: string,
+    action: 'APPROVE' | 'COMPLETE'
+  ): Promise<BookingRecord> {
+    const { data } = await apiClient.patch<ApiResponse<BookingRecord>>(
+      `/bookings/${bookingId}/status`,
+      { action }
+    );
+    return data.data;
+  },
+
+  async requestCancellationRefund(bookingId: string, reason: string): Promise<BookingRecord> {
+    const { data } = await apiClient.post<ApiResponse<BookingRecord>>(
+      `/bookings/${bookingId}/cancellation-request`,
+      { reason }
+    );
+    return data.data;
+  },
+
+  async reviewCancellationRefund(
+    bookingId: string,
+    action: 'APPROVE' | 'REJECT',
+    note?: string
+  ): Promise<BookingRecord> {
+    const { data } = await apiClient.post<ApiResponse<BookingRecord>>(
+      `/bookings/${bookingId}/cancellation-review`,
+      { action, ...(note ? { note } : {}) }
+    );
+    return data.data;
+  },
+
   async createCheckoutSession(bookingId: string): Promise<CheckoutSessionResult> {
     const { data } = await apiClient.post<ApiResponse<CheckoutSessionResult>>(
       '/payments/checkout',

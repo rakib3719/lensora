@@ -12,6 +12,7 @@ import { sendBookingCancelledEmail } from '../../utils/email';
 import { generateBookingReceiptPdf } from '../../utils/receiptPdf';
 import { findNextConsecutiveOpening, formatMinorBdt } from './bookings.helpers';
 import type { CreateBookingHoldInput, ListBookingsQuery } from './bookings.validation';
+import { getStripeClient } from '../payments/stripe.client';
 
 const BOOKING_DETAILS_SELECT = {
   id: true,
@@ -31,6 +32,12 @@ const BOOKING_DETAILS_SELECT = {
   confirmedAt: true,
   cancelledAt: true,
   cancellationReason: true,
+  cancellationRequestStatus: true,
+  cancellationRequestedAt: true,
+  cancellationRequestedById: true,
+  cancellationReviewedAt: true,
+  cancellationReviewedById: true,
+  cancellationReviewNote: true,
   completedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -324,7 +331,7 @@ export const createBookingHold = async (creatorId: string, input: CreateBookingH
           where: {
             equipmentId: { in: requestedIds },
             booking: {
-              status: { in: ['CONFIRMED', 'CHECKED_IN'] },
+              status: { in: ['PAID', 'APPROVED', 'COMPLETED'] },
               startTime: { lt: bookingEnd },
               endTime: { gt: bookingStart }
             }
@@ -554,20 +561,15 @@ export const cancelAuthorizedBooking = async (
     throw new AppError(404, 'Booking not found.');
   }
 
-  const isCreator = booking.creatorId === actor.userId;
-  const isOwner = booking.room.studio.ownerId === actor.userId;
-  const isAdmin = actor.role === 'ADMIN';
-
-  if (!isCreator && !isOwner && !isAdmin) {
-    throw new AppError(403, 'Forbidden: you cannot cancel this booking.');
+  if (booking.creatorId !== actor.userId || actor.role !== 'CREATOR') {
+    throw new AppError(403, 'Only the creator can cancel an unpaid pending booking.');
   }
 
-  if (
-    booking.status === 'CANCELLED' ||
-    booking.status === 'EXPIRED' ||
-    booking.status === 'COMPLETED'
-  ) {
-    throw new AppError(409, `Booking cannot be cancelled because its status is ${booking.status}.`);
+  if (booking.status !== 'PENDING') {
+    throw new AppError(
+      409,
+      'Paid bookings must be cancelled by the studio owner through an admin-approved refund request.'
+    );
   }
 
   const now = new Date();
@@ -575,17 +577,6 @@ export const cancelAuthorizedBooking = async (
     throw new AppError(400, 'Sessions that have already started cannot be cancelled.');
   }
 
-  if (booking.status === 'CONFIRMED' && isCreator && !isOwner && !isAdmin) {
-    const hoursUntilStart = (booking.startTime.getTime() - now.getTime()) / (1000 * 60 * 60);
-    if (hoursUntilStart < 24) {
-      throw new AppError(
-        400,
-        'Confirmed bookings can only be cancelled by creators at least 24 hours before session start.'
-      );
-    }
-  }
-
-  const paidPayment = booking.payments.find((p) => p.status === 'PAID');
   const slotIds = booking.bookingSlots.map((bs) => bs.slotId);
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -615,13 +606,6 @@ export const cancelAuthorizedBooking = async (
       });
     }
 
-    if (paidPayment) {
-      await tx.payment.update({
-        where: { id: paidPayment.id },
-        data: { failureReason: 'Cancellation refund requires provider/admin reconciliation.' }
-      });
-    }
-
     await tx.notification.create({
       data: {
         userId: booking.creatorId,
@@ -637,7 +621,7 @@ export const cancelAuthorizedBooking = async (
         action: 'BOOKING_CANCELLED',
         resourceType: 'Booking',
         resourceId: booking.id,
-        metadata: { reason, refunded: Boolean(paidPayment) }
+        metadata: { reason, refundRequired: false }
       }
     });
 
@@ -659,10 +643,249 @@ export const cancelAuthorizedBooking = async (
     equipmentSummary: formatted.equipmentSummary,
     totalAmountFormatted: formatted.totalFormatted,
     reason,
-    refunded: Boolean(paidPayment)
+    refunded: false
   }).catch(() => undefined);
 
   return formatted;
+};
+
+export const advanceOwnerBookingStatus = async (
+  bookingId: string,
+  actor: { userId: string; role: string },
+  action: 'APPROVE' | 'COMPLETE'
+) => {
+  const prisma = getPrismaClient();
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: BOOKING_DETAILS_SELECT
+  });
+
+  if (!booking) throw new AppError(404, 'Booking not found.');
+  if (actor.role !== 'STUDIO_OWNER' || booking.room.studio.ownerId !== actor.userId) {
+    throw new AppError(403, 'Only the owning studio owner can update this booking.');
+  }
+  if (booking.cancellationRequestStatus === 'PENDING') {
+    throw new AppError(
+      409,
+      'Wait for the admin refund review before changing this booking status.'
+    );
+  }
+
+  const expectedStatus = action === 'APPROVE' ? 'PAID' : 'APPROVED';
+  if (booking.status !== expectedStatus) {
+    throw new AppError(
+      409,
+      `${action === 'APPROVE' ? 'Approval' : 'Completion'} is not available from ${booking.status}.`
+    );
+  }
+
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const result = await tx.booking.updateMany({
+      where: { id: booking.id, status: expectedStatus },
+      data:
+        action === 'APPROVE' ? { status: 'APPROVED' } : { status: 'COMPLETED', completedAt: now }
+    });
+    if (result.count !== 1)
+      throw new AppError(409, 'Booking status changed. Refresh and try again.');
+
+    await tx.notification.create({
+      data: {
+        userId: booking.creatorId,
+        title: `Booking ${action === 'APPROVE' ? 'Approved' : 'Completed'} (${booking.bookingReference})`,
+        message:
+          action === 'APPROVE'
+            ? `The studio owner approved your booking at ${booking.room.studio.name}.`
+            : `Your session at ${booking.room.studio.name} is marked completed.`,
+        type: action === 'APPROVE' ? 'BOOKING_APPROVED' : 'BOOKING_COMPLETED'
+      }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.userId,
+        action: `BOOKING_${action}D`,
+        resourceType: 'Booking',
+        resourceId: booking.id
+      }
+    });
+  });
+
+  return getAuthorizedBookingById(bookingId, actor);
+};
+
+export const requestOwnerCancellation = async (
+  bookingId: string,
+  actor: { userId: string; role: string },
+  reason: string
+) => {
+  const prisma = getPrismaClient();
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: BOOKING_DETAILS_SELECT
+  });
+
+  if (!booking) throw new AppError(404, 'Booking not found.');
+  if (actor.role !== 'STUDIO_OWNER' || booking.room.studio.ownerId !== actor.userId) {
+    throw new AppError(
+      403,
+      'Only the owning studio owner can request a paid-booking cancellation.'
+    );
+  }
+  if (!['PAID', 'APPROVED'].includes(booking.status)) {
+    throw new AppError(409, 'Only paid or approved future bookings can be sent for refund review.');
+  }
+  if (booking.cancellationRequestStatus === 'PENDING') {
+    throw new AppError(409, 'This booking already has a pending admin refund review.');
+  }
+  if (booking.startTime <= new Date()) {
+    throw new AppError(400, 'Sessions that have already started cannot be cancelled.');
+  }
+
+  const requestedAt = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const record = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        cancellationRequestStatus: 'PENDING',
+        cancellationRequestedAt: requestedAt,
+        cancellationRequestedById: actor.userId,
+        cancellationReason: reason,
+        cancellationReviewedAt: null,
+        cancellationReviewedById: null,
+        cancellationReviewNote: null
+      },
+      select: BOOKING_DETAILS_SELECT
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: actor.userId,
+        action: 'BOOKING_CANCELLATION_REFUND_REQUESTED',
+        resourceType: 'Booking',
+        resourceId: booking.id,
+        metadata: { reason }
+      }
+    });
+    return record;
+  });
+
+  return formatBookingRecord(updated);
+};
+
+export const reviewOwnerCancellation = async (
+  bookingId: string,
+  adminId: string,
+  input: { action: 'APPROVE' | 'REJECT'; note?: string }
+) => {
+  const prisma = getPrismaClient();
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    select: BOOKING_DETAILS_SELECT
+  });
+  if (!booking) throw new AppError(404, 'Booking not found.');
+  if (booking.cancellationRequestStatus !== 'PENDING') {
+    throw new AppError(409, 'This cancellation request is no longer awaiting admin review.');
+  }
+
+  const reviewedAt = new Date();
+  if (input.action === 'REJECT') {
+    const updated = await prisma.$transaction(async (tx) => {
+      const record = await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          cancellationRequestStatus: 'REJECTED',
+          cancellationReviewedAt: reviewedAt,
+          cancellationReviewedById: adminId,
+          cancellationReviewNote: input.note ?? null
+        },
+        select: BOOKING_DETAILS_SELECT
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: 'BOOKING_CANCELLATION_REFUND_REJECTED',
+          resourceType: 'Booking',
+          resourceId: booking.id,
+          metadata: { note: input.note ?? null }
+        }
+      });
+      return record;
+    });
+    return formatBookingRecord(updated);
+  }
+
+  const payment = booking.payments.find(
+    (entry) => entry.status === 'PAID' && entry.provider === 'STRIPE' && entry.providerPaymentId
+  );
+  if (!payment?.providerPaymentId) {
+    throw new AppError(
+      409,
+      'A verified Stripe payment is required before a refund can be approved.'
+    );
+  }
+
+  try {
+    const { stripe } = getStripeClient();
+    const refund = await stripe.refunds.create(
+      { payment_intent: payment.providerPaymentId },
+      { idempotencyKey: `booking-cancellation-refund-${payment.id}` }
+    );
+    if (refund.status !== 'succeeded') {
+      throw new AppError(
+        409,
+        'The refund is still pending with Stripe. Keep the booking active and retry after confirmation.'
+      );
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(502, 'Stripe refund could not be completed. The booking remains active.');
+  }
+
+  const slotIds = booking.bookingSlots.map((entry) => entry.slotId);
+  const updated = await prisma.$transaction(async (tx) => {
+    const record = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: reviewedAt,
+        cancellationRequestStatus: 'APPROVED',
+        cancellationReviewedAt: reviewedAt,
+        cancellationReviewedById: adminId,
+        cancellationReviewNote: input.note ?? null
+      },
+      select: BOOKING_DETAILS_SELECT
+    });
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: 'REFUNDED',
+        failureReason: 'Refund approved through admin cancellation review.'
+      }
+    });
+    await tx.slot.updateMany({
+      where: { id: { in: slotIds }, currentBookingId: booking.id, status: 'BOOKED' },
+      data: { status: 'AVAILABLE', heldUntil: null, currentBookingId: null }
+    });
+    await tx.notification.create({
+      data: {
+        userId: booking.creatorId,
+        title: `Booking Cancelled & Refunded (${booking.bookingReference})`,
+        message: `An administrator approved the cancellation and refund for ${booking.room.studio.name}.`,
+        type: 'BOOKING_CANCELLED'
+      }
+    });
+    await tx.auditLog.create({
+      data: {
+        actorId: adminId,
+        action: 'BOOKING_CANCELLATION_REFUND_APPROVED',
+        resourceType: 'Booking',
+        resourceId: booking.id,
+        metadata: { paymentId: payment.id, note: input.note ?? null }
+      }
+    });
+    return record;
+  });
+
+  return formatBookingRecord(updated);
 };
 
 export const generateAuthorizedBookingReceiptPdf = async (
@@ -672,7 +895,7 @@ export const generateAuthorizedBookingReceiptPdf = async (
   const booking = await getAuthorizedBookingById(bookingId, actor);
   const paidPayment = booking.payments.find((p) => p.status === 'PAID');
 
-  if (!paidPayment && !['CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(booking.status)) {
+  if (!paidPayment && !['PAID', 'APPROVED', 'COMPLETED'].includes(booking.status)) {
     throw new AppError(400, 'Receipts are available once payment has been verified.');
   }
 
@@ -698,7 +921,7 @@ export const generateAuthorizedBookingReceiptPdf = async (
       pricingType: eq.pricingType,
       totalMinor: eq.totalPrice
     })),
-    statusLabel: paidPayment ? 'PAID & CONFIRMED' : booking.status,
+    statusLabel: paidPayment ? `PAID · ${booking.status}` : booking.status,
     issuedAtDhaka: `${formatUtcToDhakaDate(new Date())} ${formatUtcToDhakaTime(new Date())} +06`
   });
 

@@ -44,11 +44,18 @@ enum SlotStatus {
 
 enum BookingStatus {
   PENDING
-  CONFIRMED
-  CHECKED_IN
+  PAID
+  APPROVED
   COMPLETED
   CANCELLED
   EXPIRED
+}
+
+enum CancellationRequestStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum PaymentStatus {
@@ -393,6 +400,12 @@ model Booking {
   confirmedAt        DateTime?     @db.Timestamptz(6)
   cancelledAt        DateTime?     @db.Timestamptz(6)
   cancellationReason String?
+  cancellationRequestStatus CancellationRequestStatus @default(NONE)
+  cancellationRequestedAt     DateTime?               @db.Timestamptz(6)
+  cancellationRequestedById   String?
+  cancellationReviewedAt      DateTime?               @db.Timestamptz(6)
+  cancellationReviewedById    String?
+  cancellationReviewNote      String?
   completedAt        DateTime?     @db.Timestamptz(6)
   createdAt          DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(6)
@@ -408,6 +421,7 @@ model Booking {
   @@index([creatorId, status, createdAt])
   @@index([roomId, startTime, endTime])
   @@index([status, expiresAt])
+  @@index([cancellationRequestStatus, cancellationRequestedAt])
   @@map("bookings")
 }
 

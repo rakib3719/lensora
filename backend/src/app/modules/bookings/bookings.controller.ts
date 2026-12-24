@@ -5,17 +5,22 @@ import catchAsync from '../../utils/catchAsync';
 import sendResponse from '../../utils/sendResponse';
 import {
   cancelAuthorizedBooking,
+  advanceOwnerBookingStatus,
   createBookingHold,
   generateAuthorizedBookingReceiptPdf,
   getAuthorizedBookingById,
   listAdminBookings,
   listCreatorBookings,
-  listOwnerBookings
+  listOwnerBookings,
+  requestOwnerCancellation,
+  reviewOwnerCancellation
 } from './bookings.service';
 import {
   listBookingsQuerySchema,
   type CancelBookingInput,
-  type CreateBookingHoldInput
+  type CreateBookingHoldInput,
+  type OwnerBookingStatusInput,
+  type ReviewCancellationInput
 } from './bookings.validation';
 
 export const holdBookingSlots = catchAsync(async (req: Request, res: Response) => {
@@ -91,6 +96,57 @@ export const cancelBooking = catchAsync(async (req: Request, res: Response) => {
     statusCode: 200,
     success: true,
     message: 'Booking cancelled and reserved slots released.',
+    data: booking
+  });
+});
+
+export const updateOwnerBookingStatus = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const body = req.body as OwnerBookingStatusInput;
+  const booking = await advanceOwnerBookingStatus(
+    String(req.params.bookingId),
+    req.user,
+    body.action
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message: body.action === 'APPROVE' ? 'Booking approved.' : 'Booking completed.',
+    data: booking
+  });
+});
+
+export const requestCancellationRefund = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const body = req.body as CancelBookingInput;
+  const booking = await requestOwnerCancellation(
+    String(req.params.bookingId),
+    req.user,
+    body.reason
+  );
+  sendResponse(res, {
+    statusCode: 202,
+    success: true,
+    message: 'Cancellation request sent to an administrator for refund review.',
+    data: booking
+  });
+});
+
+export const reviewCancellationRefund = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw new AppError(401, 'Authentication required.');
+  const body = req.body as ReviewCancellationInput;
+  const booking = await reviewOwnerCancellation(
+    String(req.params.bookingId),
+    req.user.userId,
+    body
+  );
+  sendResponse(res, {
+    statusCode: 200,
+    success: true,
+    message:
+      body.action === 'APPROVE'
+        ? 'Refund completed and booking cancelled.'
+        : 'Cancellation refund request rejected.',
     data: booking
   });
 });

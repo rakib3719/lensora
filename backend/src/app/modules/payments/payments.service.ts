@@ -3,30 +3,11 @@ import crypto from 'node:crypto';
 import Stripe from 'stripe';
 
 import { getPrismaClient } from '../../../lib/prisma';
-import config, { requireStripeConfig } from '../../config';
+import config from '../../config';
 import AppError from '../../errors/AppError';
 import { sendBookingConfirmedCreatorEmail, sendBookingNewOwnerEmail } from '../../utils/email';
 import { formatBookingRecord, getAuthorizedBookingById } from '../bookings/bookings.service';
-
-const getStripeClient = (): { stripe: Stripe; webhookSecret: string } => {
-  let stripeCfg: ReturnType<typeof requireStripeConfig>;
-  try {
-    stripeCfg = requireStripeConfig();
-  } catch {
-    throw new AppError(
-      503,
-      'Stripe test-mode payments are not configured yet. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in backend/.env.'
-    );
-  }
-  if (!stripeCfg.STRIPE_SECRET_KEY.startsWith('sk_test_')) {
-    throw new AppError(503, 'Lensora only permits Stripe test-mode secret keys.');
-  }
-
-  return {
-    stripe: new Stripe(stripeCfg.STRIPE_SECRET_KEY),
-    webhookSecret: stripeCfg.STRIPE_WEBHOOK_SECRET
-  };
-};
+import { getStripeClient } from './stripe.client';
 
 export const createStripeCheckoutForBooking = async (creatorId: string, bookingId: string) => {
   const prisma = getPrismaClient();
@@ -79,8 +60,8 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
     throw new AppError(403, 'Forbidden: you cannot pay for another user’s booking.');
   }
 
-  if (booking.status === 'CONFIRMED') {
-    throw new AppError(409, 'This booking is already paid and confirmed.');
+  if (['PAID', 'APPROVED', 'COMPLETED'].includes(booking.status)) {
+    throw new AppError(409, 'This booking is already paid.');
   }
 
   if (booking.status !== 'PENDING') {
@@ -265,7 +246,10 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
     throw new AppError(404, 'Matching payment record not found.');
   }
 
-  if (payment.status === 'PAID' && payment.booking.status === 'CONFIRMED') {
+  if (
+    payment.status === 'PAID' &&
+    ['PAID', 'APPROVED', 'COMPLETED'].includes(payment.booking.status)
+  ) {
     return { alreadyConfirmed: true, bookingId: payment.bookingId };
   }
 
@@ -333,7 +317,7 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
         status: 'PENDING'
       },
       data: {
-        status: 'CONFIRMED',
+        status: 'PAID',
         confirmedAt: now,
         expiresAt: null
       }
@@ -427,15 +411,15 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
       data: [
         {
           userId: booking.creatorId,
-          title: `Booking Confirmed (${booking.bookingReference})`,
-          message: `Your session at ${booking.room.studio.name} — ${booking.room.name} is confirmed.`,
-          type: 'BOOKING_CONFIRMED'
+          title: `Payment Verified (${booking.bookingReference})`,
+          message: `Your payment is verified. The studio owner will now review your booking.`,
+          type: 'BOOKING_PAID'
         },
         {
           userId: booking.room.studio.ownerId,
-          title: `New Confirmed Booking (${booking.bookingReference})`,
-          message: `${booking.creator.fullName} booked ${booking.room.name}.`,
-          type: 'OWNER_NEW_BOOKING'
+          title: `New Paid Booking (${booking.bookingReference})`,
+          message: `${booking.creator.fullName} paid for ${booking.room.name}. Please approve or request cancellation.`,
+          type: 'OWNER_NEW_PAID_BOOKING'
         }
       ]
     });
@@ -443,7 +427,7 @@ export const fulfillVerifiedCheckoutPayment = async (params: {
     await tx.auditLog.create({
       data: {
         actorId: booking.creatorId,
-        action: 'BOOKING_CONFIRMED',
+        action: 'BOOKING_PAID',
         resourceType: 'Booking',
         resourceId: booking.id,
         metadata: {
@@ -619,7 +603,7 @@ export const verifyStripeSessionStatusForCreator = async (params: {
     role: params.role
   });
 
-  if (existing.status === 'CONFIRMED') {
+  if (['PAID', 'APPROVED', 'COMPLETED'].includes(existing.status)) {
     return existing;
   }
 

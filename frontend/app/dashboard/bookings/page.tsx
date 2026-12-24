@@ -19,10 +19,14 @@ import { toast } from 'sonner';
 import { useCurrentUser } from '@/hooks/use-auth';
 import {
   useAdminBookings,
+  useCancelBooking,
   useCreateCheckoutSession,
   useDownloadBookingReceipt,
   useMyBookings,
   useOwnerBookings,
+  useRequestCancellationRefund,
+  useReviewCancellationRefund,
+  useUpdateOwnerBookingStatus,
   useVerifyCheckoutSession,
 } from '@/hooks/use-bookings';
 import { cn } from '@/lib/utils';
@@ -30,8 +34,8 @@ import type { BookingStatus } from '@/types/booking';
 
 const STATUS_STYLE: Record<BookingStatus, string> = {
   PENDING: 'border-amber-400/35 bg-amber-400/12 text-amber-200',
-  CONFIRMED: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
-  CHECKED_IN: 'border-sky-500/35 bg-sky-500/12 text-sky-200',
+  PAID: 'border-sky-500/35 bg-sky-500/12 text-sky-200',
+  APPROVED: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
   COMPLETED: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200',
   CANCELLED: 'border-rose-500/35 bg-rose-500/12 text-rose-200',
   EXPIRED: 'border-[#292929] bg-[#171717] text-[#A3A3A3]',
@@ -51,6 +55,10 @@ function BookingsContent() {
   const verifySessionMutation = useVerifyCheckoutSession();
   const createCheckoutMutation = useCreateCheckoutSession();
   const receiptMutation = useDownloadBookingReceipt();
+  const cancelMutation = useCancelBooking();
+  const ownerStatusMutation = useUpdateOwnerBookingStatus();
+  const cancellationRequestMutation = useRequestCancellationRefund();
+  const cancellationReviewMutation = useReviewCancellationRefund();
 
   const checkoutState = searchParams.get('checkout');
   const checkoutBookingId = searchParams.get('bookingId');
@@ -75,8 +83,8 @@ function BookingsContent() {
       verifySessionMutation
         .mutateAsync({ bookingId: checkoutBookingId, sessionId: checkoutSessionId })
         .then((booking) => {
-          if (booking.status === 'CONFIRMED') {
-            toast.success('Payment verified and booking confirmed!');
+          if (booking.status === 'PAID') {
+            toast.success('Payment verified. Waiting for studio owner approval.');
           } else {
             toast.info('Payment is being processed. Please check your booking status shortly.');
           }
@@ -116,6 +124,33 @@ function BookingsContent() {
     } catch {
       // Handled by Axios interceptor
     }
+  };
+
+  const askReason = (message: string) => window.prompt(message)?.trim() || null;
+
+  const handleCreatorCancel = async (bookingId: string) => {
+    const reason = askReason('Why are you cancelling this unpaid booking?');
+    if (!reason) return;
+    await cancelMutation.mutateAsync({ bookingId, reason });
+    toast.success('Unpaid booking cancelled.');
+  };
+
+  const handleOwnerCancellationRequest = async (bookingId: string) => {
+    const reason = askReason('Why should this paid booking be cancelled and refunded?');
+    if (!reason) return;
+    await cancellationRequestMutation.mutateAsync({ bookingId, reason });
+    toast.success('Refund cancellation request sent to admin.');
+  };
+
+  const handleCancellationReview = async (bookingId: string, action: 'APPROVE' | 'REJECT') => {
+    const note = askReason(
+      action === 'APPROVE'
+        ? 'Add an approval note for this refund.'
+        : 'Why is this refund request being rejected?'
+    );
+    if (!note) return;
+    await cancellationReviewMutation.mutateAsync({ bookingId, action, note });
+    toast.success(action === 'APPROVE' ? 'Refund completed and booking cancelled.' : 'Refund request rejected.');
   };
 
   if (meLoading) {
@@ -188,7 +223,8 @@ function BookingsContent() {
         >
           <option value="">All Statuses</option>
           <option value="PENDING">Pending Payment</option>
-          <option value="CONFIRMED">Confirmed</option>
+          <option value="PAID">Paid — owner review</option>
+          <option value="APPROVED">Approved</option>
           <option value="COMPLETED">Completed</option>
           <option value="CANCELLED">Cancelled</option>
           <option value="EXPIRED">Expired</option>
@@ -211,7 +247,7 @@ function BookingsContent() {
           <h2 className="text-base font-semibold text-[#FAFAFA]">No bookings found</h2>
           <p className="text-xs text-[#A3A3A3] max-w-md mx-auto">
             {isOwner
-              ? 'Confirmed creator reservations for your studios will appear here.'
+              ? 'Paid creator reservations and owner actions will appear here.'
               : 'Explore Dhaka studios, save a pending booking, and pay when the slots are still available.'}
           </p>
         </div>
@@ -220,8 +256,21 @@ function BookingsContent() {
           {bookings.map((booking) => {
             const paid = booking.payments.some((p) => p.status === 'PAID');
             const canDownloadReceipt =
-              paid || ['CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(booking.status);
+              paid || ['PAID', 'APPROVED', 'COMPLETED'].includes(booking.status);
             const canPay = booking.status === 'PENDING' && booking.creatorId === user?.id;
+            const canCreatorCancel = canPay;
+            const ownerCanApprove =
+              isOwner && booking.status === 'PAID' && booking.cancellationRequestStatus !== 'PENDING';
+            const ownerCanComplete =
+              isOwner &&
+              booking.status === 'APPROVED' &&
+              booking.cancellationRequestStatus !== 'PENDING';
+            const ownerCanRequestCancellation =
+              isOwner &&
+              ['PAID', 'APPROVED'].includes(booking.status) &&
+              booking.cancellationRequestStatus !== 'PENDING';
+            const adminCanReviewCancellation =
+              isAdmin && booking.cancellationRequestStatus === 'PENDING';
 
             return (
               <div
@@ -245,6 +294,11 @@ function BookingsContent() {
                       <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Paid
+                      </span>
+                    )}
+                    {booking.cancellationRequestStatus === 'PENDING' && (
+                      <span className="inline-flex rounded-full border border-amber-400/35 bg-amber-400/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-200">
+                        Refund review pending
                       </span>
                     )}
                   </div>
@@ -279,6 +333,11 @@ function BookingsContent() {
                         Equipment: {booking.equipmentSummary}
                       </p>
                     )}
+                    {booking.cancellationReviewNote && (
+                      <p className="text-xs text-[#A3A3A3] mt-1">
+                        Refund review: {booking.cancellationReviewNote}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -298,6 +357,81 @@ function BookingsContent() {
                         <CreditCard className="h-3.5 w-3.5" />
                         Complete Payment
                       </button>
+                    )}
+
+                    {canCreatorCancel && (
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => void handleCreatorCancel(booking.id)}
+                        className="inline-flex h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-200 cursor-pointer disabled:opacity-50"
+                      >
+                        Cancel unpaid
+                      </button>
+                    )}
+
+                    {ownerCanApprove && (
+                      <button
+                        type="button"
+                        disabled={ownerStatusMutation.isPending}
+                        onClick={() =>
+                          ownerStatusMutation.mutate(
+                            { bookingId: booking.id, action: 'APPROVE' },
+                            { onSuccess: () => toast.success('Booking approved.') }
+                          )
+                        }
+                        className="inline-flex h-8 px-3 rounded-lg bg-emerald-400 text-xs font-semibold text-[#0D0D0D] cursor-pointer disabled:opacity-50"
+                      >
+                        Accept booking
+                      </button>
+                    )}
+
+                    {ownerCanComplete && (
+                      <button
+                        type="button"
+                        disabled={ownerStatusMutation.isPending}
+                        onClick={() =>
+                          ownerStatusMutation.mutate(
+                            { bookingId: booking.id, action: 'COMPLETE' },
+                            { onSuccess: () => toast.success('Booking marked completed.') }
+                          )
+                        }
+                        className="inline-flex h-8 px-3 rounded-lg bg-emerald-400 text-xs font-semibold text-[#0D0D0D] cursor-pointer disabled:opacity-50"
+                      >
+                        Mark completed
+                      </button>
+                    )}
+
+                    {ownerCanRequestCancellation && (
+                      <button
+                        type="button"
+                        disabled={cancellationRequestMutation.isPending}
+                        onClick={() => void handleOwnerCancellationRequest(booking.id)}
+                        className="inline-flex h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-200 cursor-pointer disabled:opacity-50"
+                      >
+                        Request refund & cancel
+                      </button>
+                    )}
+
+                    {adminCanReviewCancellation && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={cancellationReviewMutation.isPending}
+                          onClick={() => void handleCancellationReview(booking.id, 'APPROVE')}
+                          className="inline-flex h-8 px-3 rounded-lg bg-emerald-400 text-xs font-semibold text-[#0D0D0D] cursor-pointer disabled:opacity-50"
+                        >
+                          Refund & cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancellationReviewMutation.isPending}
+                          onClick={() => void handleCancellationReview(booking.id, 'REJECT')}
+                          className="inline-flex h-8 px-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-200 cursor-pointer disabled:opacity-50"
+                        >
+                          Reject refund
+                        </button>
+                      </>
                     )}
 
                     {canDownloadReceipt && (

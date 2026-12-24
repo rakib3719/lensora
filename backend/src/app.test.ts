@@ -24,7 +24,7 @@ describe('Lensora Foundation Endpoints', () => {
     expect(response.body.data.service).toBe('lensora-backend');
     expect(response.body.data.version).toBe('v1');
     expect(response.body.data.timezone).toBe('Asia/Dhaka');
-    expect(response.body.data.currency).toBe('BDT');
+    expect(response.body.data.currency).toBe('USD');
   });
 
   it('GET /health/ready returns 200 when database check succeeds', async () => {
