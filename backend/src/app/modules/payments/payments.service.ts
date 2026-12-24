@@ -95,8 +95,48 @@ export const createStripeCheckoutForBooking = async (creatorId: string, bookingI
 
   const { stripe } = getStripeClient();
 
-  // Reuse existing unpaid PENDING attempt or create a fresh one
+  // A cancelled Checkout page leaves the provider session open. Reuse that exact
+  // session instead of creating it again with the same idempotency key: Stripe
+  // rejects a reused key when any create parameter (such as expires_at) changes.
   let payment = booking.payments.find((p) => p.status === 'PENDING');
+  if (payment?.providerSessionId) {
+    const existingSession = await stripe.checkout.sessions.retrieve(payment.providerSessionId);
+
+    if (existingSession.status === 'open' && existingSession.url) {
+      return {
+        checkoutUrl: existingSession.url,
+        sessionId: existingSession.id,
+        paymentId: payment.id,
+        paymentReference: payment.paymentReference
+      };
+    }
+
+    if (existingSession.payment_status === 'paid') {
+      throw new AppError(
+        409,
+        'Payment has already completed. Refresh your bookings to see its status.'
+      );
+    }
+
+    if (existingSession.status !== 'expired') {
+      throw new AppError(
+        409,
+        'This payment is still being processed. Please refresh your bookings shortly.'
+      );
+    }
+
+    // An expired provider session can never be paid. Preserve the failed attempt
+    // and create a new attempt with its own provider idempotency key below.
+    await prisma.payment.updateMany({
+      where: { id: payment.id, status: 'PENDING' },
+      data: {
+        status: 'FAILED',
+        failureReason: 'Stripe checkout session expired before payment was completed.'
+      }
+    });
+    payment = undefined;
+  }
+
   if (!payment) {
     payment = await prisma.payment.create({
       data: {
