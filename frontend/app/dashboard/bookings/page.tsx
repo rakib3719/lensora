@@ -8,26 +8,17 @@ import {
   Download,
   MapPin,
   Search,
-  XCircle,
 } from 'lucide-react';
 
 import { LensoraLoader } from '@/components/ui/lensora-loader';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useCurrentUser } from '@/hooks/use-auth';
 import {
   useAdminBookings,
-  useCancelBooking,
   useCreateCheckoutSession,
   useDownloadBookingReceipt,
   useMyBookings,
@@ -35,7 +26,7 @@ import {
   useVerifyCheckoutSession,
 } from '@/hooks/use-bookings';
 import { cn } from '@/lib/utils';
-import type { BookingRecord, BookingStatus } from '@/types/booking';
+import type { BookingStatus } from '@/types/booking';
 
 const STATUS_STYLE: Record<BookingStatus, string> = {
   PENDING: 'border-amber-400/35 bg-amber-400/12 text-amber-200',
@@ -55,12 +46,10 @@ function BookingsContent() {
   const [statusFilter, setStatusFilter] = useState<BookingStatus | ''>('');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
-  const [cancelTarget, setCancelTarget] = useState<BookingRecord | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
+  const processedCheckout = useRef<string | null>(null);
 
   const verifySessionMutation = useVerifyCheckoutSession();
   const createCheckoutMutation = useCreateCheckoutSession();
-  const cancelMutation = useCancelBooking();
   const receiptMutation = useDownloadBookingReceipt();
 
   const checkoutState = searchParams.get('checkout');
@@ -68,23 +57,37 @@ function BookingsContent() {
   const checkoutSessionId = searchParams.get('session_id');
 
   useEffect(() => {
+    const checkoutKey = `${checkoutState}:${checkoutBookingId}:${checkoutSessionId}`;
+    if (!checkoutState || processedCheckout.current === checkoutKey) return;
+    processedCheckout.current = checkoutKey;
+    const clearCheckoutParams = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('checkout');
+      url.searchParams.delete('bookingId');
+      url.searchParams.delete('session_id');
+      window.history.replaceState(window.history.state, '', url.toString());
+    };
     if (
       checkoutState === 'success' &&
       checkoutBookingId &&
-      checkoutSessionId &&
-      !verifySessionMutation.isPending &&
-      !verifySessionMutation.isSuccess
+      checkoutSessionId
     ) {
       verifySessionMutation
         .mutateAsync({ bookingId: checkoutBookingId, sessionId: checkoutSessionId })
-        .then(() => {
-          toast.success('Payment verified and booking confirmed!');
+        .then((booking) => {
+          if (booking.status === 'CONFIRMED') {
+            toast.success('Payment verified and booking confirmed!');
+          } else {
+            toast.info('Payment is being processed. Please check your booking status shortly.');
+          }
+          clearCheckoutParams();
         })
         .catch(() => undefined);
     } else if (checkoutState === 'cancelled') {
       toast.info(
         'Stripe checkout was cancelled. You can safely pay this pending booking later if its slots remain available.'
       );
+      clearCheckoutParams();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkoutState, checkoutBookingId, checkoutSessionId]);
@@ -110,25 +113,6 @@ function BookingsContent() {
     try {
       const res = await createCheckoutMutation.mutateAsync(bookingId);
       window.location.assign(res.checkoutUrl);
-    } catch {
-      // Handled by Axios interceptor
-    }
-  };
-
-  const handleConfirmCancel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cancelTarget || cancelReason.trim().length < 3) {
-      toast.error('Please enter a short cancellation reason.');
-      return;
-    }
-    try {
-      await cancelMutation.mutateAsync({
-        bookingId: cancelTarget.id,
-        reason: cancelReason.trim(),
-      });
-      toast.success(`Booking ${cancelTarget.bookingReference} cancelled.`);
-      setCancelTarget(null);
-      setCancelReason('');
     } catch {
       // Handled by Axios interceptor
     }
@@ -238,7 +222,6 @@ function BookingsContent() {
             const canDownloadReceipt =
               paid || ['CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(booking.status);
             const canPay = booking.status === 'PENDING' && booking.creatorId === user?.id;
-            const canCancel = booking.status === 'PENDING' || booking.status === 'CONFIRMED';
 
             return (
               <div
@@ -334,16 +317,6 @@ function BookingsContent() {
                       </button>
                     )}
 
-                    {canCancel && (
-                      <button
-                        type="button"
-                        onClick={() => setCancelTarget(booking)}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-xs font-medium text-rose-200 cursor-pointer"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Cancel
-                      </button>
-                    )}
                   </div>
                 </div>
               </div>
@@ -376,45 +349,6 @@ function BookingsContent() {
         </div>
       )}
 
-      {/* Cancel Dialog */}
-      <Dialog open={Boolean(cancelTarget)} onOpenChange={(open) => !open && setCancelTarget(null)}>
-        <DialogContent className="sm:max-w-[440px] rounded-2xl border border-[#292929] bg-[#171717] text-[#FAFAFA]">
-          <DialogHeader>
-            <DialogTitle>Cancel Booking {cancelTarget?.bookingReference}</DialogTitle>
-            <DialogDescription className="text-xs text-[#A3A3A3]">
-              Pending bookings do not reserve inventory. Confirmed slots are released when
-              cancellation is allowed.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleConfirmCancel} className="space-y-4">
-            <textarea
-              rows={3}
-              required
-              minLength={3}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Reason for cancellation (e.g. schedule change)..."
-              className="w-full rounded-xl bg-[#0D0D0D] border border-[#292929] p-3 text-xs text-[#FAFAFA] focus:outline-none focus:border-[#FF6B2C]"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCancelTarget(null)}
-                className="h-9 px-4 rounded-xl border border-[#292929] text-xs cursor-pointer"
-              >
-                Keep Booking
-              </button>
-              <button
-                type="submit"
-                disabled={cancelMutation.isPending}
-                className="h-9 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 text-[#0D0D0D] text-xs font-semibold cursor-pointer"
-              >
-                {cancelMutation.isPending ? 'Cancelling...' : 'Confirm Cancel'}
-              </button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
